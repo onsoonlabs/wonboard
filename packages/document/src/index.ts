@@ -2,6 +2,7 @@ import { isVideo, attachmentNodes } from "./attachments";
 import { isFontId, textVariants, variantStyle, type FontId } from "./typography";
 export * from "./typography";
 export * from "./attachments";
+export { exifOrientation } from "./jpeg";
 export type Locale = "ko" | "en";
 export type Mark = { type: string; attrs?: Record<string, unknown> };
 export type ContentNode = {

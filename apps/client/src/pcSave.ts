@@ -90,28 +90,49 @@ export function orderedMarker(type: unknown, value: number) {
 
 export const videoLabel = (attrs: Record<string, unknown>) => `${attrs.provider === "youtube" ? "YouTube" : "Vimeo"} · ${attrs.videoId}`;
 
-/** 서식 없는 글. 사진 자리에는 `photo(파일 이름)`이 돌려준 표시만 남는다. */
-export function toPlainText(document: WriterDocument, photo: (name: string) => string): string {
-  const names = imageNames(document);
-  const lines = (node: ContentNode): string[] => {
+type Photo = { id: string };
+function documentLines(document: WriterDocument, photo: (id: string) => Photo | string) {
+  const lines = (node: ContentNode): (string | Photo)[] => {
     const attrs = node.attrs ?? {}, children = node.content ?? [];
     if (node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock") return inlineText(node).split("\n");
     if (node.type === "horizontalRule") return ["---"];
     if (node.type === "media") {
-      const name = names.get(String(attrs.mediaId));
-      return [...(name ? [photo(name)] : []), ...(attrs.caption ? [String(attrs.caption)] : [])];
+      const id = String(attrs.mediaId);
+      return [...(Object.hasOwn(document.media, id) ? [photo(id)] : []), ...(attrs.caption ? [String(attrs.caption)] : [])];
     }
     if (node.type === "video") return isVideo(attrs) ? [videoSourceUrl(attrs)] : [];
     if (node.type === "bulletList" || node.type === "orderedList")
       return children.flatMap((item, index) => {
         const marker = node.type === "bulletList" ? "- " : orderedMarker(attrs.type, Number(attrs.start ?? 1) + index);
-        return (item.content ?? []).flatMap(lines).map((line, row) => (row ? " ".repeat(marker.length) : marker) + line);
+        return (item.content ?? []).flatMap(lines).map((line, row) => typeof line !== "string" ? line : (row ? " ".repeat(marker.length) : marker) + line);
       });
     if (node.type === "table")
       return children.map(row => (row.content ?? []).map(cell => (cell.content ?? []).map(inlineText).join(" ").replace(/[\t\n]/g, " ")).join("\t"));
     return children.flatMap(lines);
   };
-  return [...(document.title ? [document.title, ""] : []), ...lines(document.content)].join("\n") + "\n";
+  return [...(document.title ? [document.title, ""] : []), ...lines(document.content)];
+}
+
+/** 서식 없는 글. 사진 자리에는 파일 이름을 담은 표시만 남긴다. */
+export function toPlainText(document: WriterDocument, photo: (name: string) => string): string {
+  const names = imageNames(document);
+  return documentLines(document, id => photo(names.get(id)!)).join("\n") + "\n";
+}
+
+export function boardSteps(document: WriterDocument) {
+  const steps: (string | Photo)[] = [];
+  let text: string[] = [];
+  function flush() {
+    const part = text.join("\n");
+    if (part.trim()) steps.push(part);
+    text = [];
+  }
+  for (const line of documentLines(document, id => ({ id }))) {
+    if (typeof line === "string") text.push(line);
+    else { flush(); steps.push(line); }
+  }
+  flush();
+  return steps;
 }
 
 // ── 마크다운 ──

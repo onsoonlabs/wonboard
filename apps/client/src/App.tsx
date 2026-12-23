@@ -31,6 +31,7 @@ import { initialLocale } from "./locale";
 import { PublicationPanel } from "./PublicationPanel";
 import { type StorageMode } from "./draftRepository";
 import { publications } from "./publishing";
+import { BoardDialog } from "./BoardDialog";
 import { TrashDialog } from "./TrashDialog";
 import { clearRecovery, recoveryMode } from "./recoveryCache";
 import { openBrowserFileLibrary, validateLibraryInsertion, type LibraryFile, type FileLibrary } from "./fileLibrary";
@@ -101,6 +102,7 @@ export default function App({
   const [insert, setInsert] = useState(false);
   const [overview, setOverview] = useState(false);
   const [options, setOptions] = useState(false);
+  const [board, setBoard] = useState<Draft | null>(null);
   const [pcSave, setPcSave] = useState(false);
   // 인쇄할 글은 누른 순간의 것으로 붙잡아 둔다. 누를 때마다 key가 바뀌어 인쇄용 본문을 새로 그린다.
   const [printing, setPrinting] = useState<{ key: number; draft: Draft; pdf?: boolean } | null>(null);
@@ -618,9 +620,9 @@ export default function App({
           >
             <Icon name="settings" />
           </button>
-          {/* 공유는 Sites판에서만 된다. 다른 판에서는 눌리지 않는 단추 대신 그 사실을 알린다. */}
-          <button className="publish-button" disabled={storageMode === "sites" && (busy || writer.readOnly || writer.recovery.length > 0)}
-            onClick={() => storageMode === "sites" ? setPublication(true) : setNotice(storageMode === "extension" ? "shareInExtension" : "shareOnSites")}>
+          {/* Sites는 공유 링크를 만들고, 확장에서는 게시판으로 옮길 순서를 보여 준다. */}
+          <button className="publish-button" disabled={(storageMode === "sites" || storageMode === "extension") && (busy || writer.readOnly || writer.recovery.length > 0)}
+            onClick={() => storageMode === "sites" ? setPublication(true) : storageMode === "extension" ? setBoard(writer.snapshot()) : setNotice("shareOnSites")}>
             {t("share")}
           </button>
           <button className="pc-save-button" aria-expanded={pcSave}
@@ -853,6 +855,7 @@ export default function App({
           <button onClick={() => setOptions(false)}>{t("close")}</button>
         </div>
       ) : null}
+      {board && <BoardDialog draft={board} locale={locale} urls={urls} onClose={() => setBoard(null)} />}
       {pcSave ? <PcSaveMenu locale={locale} disabled={busy} pdfUnavailable={pdfUnavailable} formatsDisabled={writer.readOnly} snapshot={writer.snapshot}
         onPrint={() => { const snapshot = writer.snapshot(); if (snapshot) setPrinting({ key: Date.now(), draft: snapshot }); }} onBackup={() => void (writer.readOnly ? recoveryBackup() : backup())}
         onDesktopPdf={() => { const snapshot = writer.snapshot(); if (snapshot) setPrinting({ key: Date.now(), draft: snapshot, pdf: true }); }}

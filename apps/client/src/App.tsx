@@ -484,7 +484,8 @@ export default function App({
       <main className="startup" role="status">
         {error
           ? t(
-              Object.hasOwn(en, error)
+              writer.hasConflict && error === "storageConflict" ? "extensionConflict" :
+            Object.hasOwn(en, error)
                 ? (error as MessageKey)
                 : "storageFailed",
             )
@@ -649,6 +650,7 @@ export default function App({
           role={writer.error ? "alert" : "status"}
         >
           {t(
+            writer.hasConflict && error === "storageConflict" ? "extensionConflict" :
             Object.hasOwn(en, error) ? (error as MessageKey) : "storageFailed",
           )}
           {!writer.error ? (
@@ -724,6 +726,8 @@ export default function App({
         {writer.readOnly ? (
           <div className="unsupported">
             <p>{t("readOnly")}</p>
+            {writer.hasConflict && <button className="pc-save-button" disabled={busy}
+              onClick={() => void writer.saveConflictCopy()}>{t("saveConflictCopy")}</button>}
             <button
               onClick={() =>
                 download(
@@ -737,6 +741,7 @@ export default function App({
               {t("exportOriginal")}
             </button>
             <button onClick={() => void recoveryBackup()}>{t("backup")}</button>
+            {writer.hasConflict && <DocumentPreview document={draft.document} mediaUrls={urls} print />}
           </div>
         ) : (
           <WonboardEditor

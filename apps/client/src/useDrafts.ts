@@ -142,6 +142,9 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           }
           select(loaded, true);
         }
+        // A remote deletion must not remove access to a pending local copy.
+        if (storageMode === "extension") for (const [id, copy] of conflicts.current)
+          refreshed = [copy, ...refreshed.filter(item => item.document.documentId !== id)];
         publishList(refreshed.sort(newestDraftFirst));
         setClockError("");
       } catch {
@@ -153,12 +156,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       }
     }
     const onResume = () => {
-      if (storageMode !== "sites") return;
       connection?.invalidateClock?.();
       if (document.visibilityState === "hidden") return;
       refreshNeeded = true; scheduleRefresh();
     };
-    if (storageMode === "sites") {
+    if (storageMode === "sites" || storageMode === "extension") {
       window.addEventListener("focus", onResume); window.addEventListener("pageshow", onResume);
       document.addEventListener("visibilitychange", onResume);
     }
@@ -176,6 +178,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         setStatus("error");
         setError("storageVersionChanged");
       },
+      () => { refreshNeeded = true; scheduleRefresh(); },
     )
       .then(async (value) => {
         connection = value;
@@ -451,6 +454,19 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     } catch (e) { mutationError(e); return null; }
     finally { operating.current = false; setMutating(false); }
   }
+  async function saveConflictCopy() {
+    const copy = current.current;
+    if (!copy || !conflicts.current.has(copy.document.documentId)) return;
+    return withMutation(async () => {
+      const repository = db.current!;
+      const originals = await repository.list();
+      const saved = await repository.save(recoveredDraft(copy), 0);
+      conflicts.current.delete(copy.document.documentId);
+      publishList([saved, ...originals.map(item => conflicts.current.get(item.document.documentId) ?? item)]);
+      select(saved, true);
+      return saved;
+    });
+  }
   async function loadForMutation(value: Draft) {
     const selected = current.current?.document.documentId === value.document.documentId;
     const expected = selected ? current.current! : value;
@@ -524,6 +540,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     status,
     error: error || clockError,
     readOnly,
+    hasConflict: !!draft && storageMode === "extension" && conflicts.current.has(draft.document.documentId),
+    saveConflictCopy,
     save,
     saveCurrent,
     update,

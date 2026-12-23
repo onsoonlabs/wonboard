@@ -72,6 +72,12 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const disconnected = useRef(false);
   const conflicts = useRef(new Map<string, Draft>());
 
+  // Other tabs may have deleted an original while its local copy still needs saving.
+  function withConflictCopies(items: Draft[]) {
+    if (storageMode !== "extension" || !conflicts.current.size) return items;
+    return [...conflicts.current.values(), ...items.filter(item => !conflicts.current.has(item.document.documentId))];
+  }
+
   function select(value: Draft, clean = false) {
     setSelectionVersion(version => version + 1);
     cancelSchedule();
@@ -142,10 +148,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           }
           select(loaded, true);
         }
-        // A remote deletion must not remove access to a pending local copy.
-        if (storageMode === "extension") for (const [id, copy] of conflicts.current)
-          refreshed = [copy, ...refreshed.filter(item => item.document.documentId !== id)];
-        publishList(refreshed.sort(newestDraftFirst));
+        publishList(withConflictCopies(refreshed).sort(newestDraftFirst));
         setClockError("");
       } catch {
         connection.invalidateClock?.();
@@ -289,6 +292,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
               (d) => d.document.documentId !== unsaved.document.documentId,
             ),
           ]);
+          // The editor unmounts on conflict and may never emit compositionend.
+          composing.current = false;
           frozen.current = true;
           setReadOnly(true);
           setError("storageConflict");
@@ -462,7 +467,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       const originals = await repository.list();
       const saved = await repository.save(recoveredDraft(copy), 0);
       conflicts.current.delete(copy.document.documentId);
-      publishList([saved, ...originals.map(item => conflicts.current.get(item.document.documentId) ?? item)]);
+      publishList([saved, ...withConflictCopies(originals).sort(newestDraftFirst)]);
       select(saved, true);
       return saved;
     });

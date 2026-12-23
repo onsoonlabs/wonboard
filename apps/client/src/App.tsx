@@ -434,7 +434,9 @@ export default function App({
   function switchLocale(value: Locale) {
     setLocale(value);
   }
-  const error = writer.error || notice;
+  const error = writer.hasConflict && writer.error === "storageConflict"
+    ? "extensionConflict"
+    : writer.error || notice;
   async function logout() {
     setBusy(true);
     try {
@@ -484,8 +486,7 @@ export default function App({
       <main className="startup" role="status">
         {error
           ? t(
-              writer.hasConflict && error === "storageConflict" ? "extensionConflict" :
-            Object.hasOwn(en, error)
+              Object.hasOwn(en, error)
                 ? (error as MessageKey)
                 : "storageFailed",
             )
@@ -650,7 +651,6 @@ export default function App({
           role={writer.error ? "alert" : "status"}
         >
           {t(
-            writer.hasConflict && error === "storageConflict" ? "extensionConflict" :
             Object.hasOwn(en, error) ? (error as MessageKey) : "storageFailed",
           )}
           {!writer.error ? (
@@ -726,8 +726,11 @@ export default function App({
         {writer.readOnly ? (
           <div className="unsupported">
             <p>{t("readOnly")}</p>
-            {writer.hasConflict && <button className="pc-save-button" disabled={busy}
-              onClick={() => void writer.saveConflictCopy()}>{t("saveConflictCopy")}</button>}
+            {writer.hasConflict && (
+              <button className="pc-save-button" disabled={busy} onClick={() => void writer.saveConflictCopy()}>
+                {t("saveConflictCopy")}
+              </button>
+            )}
             <button
               onClick={() =>
                 download(

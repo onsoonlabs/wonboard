@@ -401,7 +401,8 @@ export function WonboardEditor(props: WonboardEditorProps) {
           return false;
         },
         compositionend: () => {
-          setTimeout(() => { setComposing(false); latest.current.onComposition?.(false); }, 0);
+          setComposing(false);
+          latest.current.onComposition?.(false);
           return false;
         },
         contextmenu: (view, event) => {

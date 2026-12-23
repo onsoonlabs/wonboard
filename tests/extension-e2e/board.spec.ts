@@ -34,7 +34,7 @@ test("transfer text, a photo and more text to another origin", async ({ extensio
   await board.locator("div").click();
   await board.keyboard.press("Control+v");
   await expect.poll(() => board.locator("img").evaluateAll(images =>
-    images.map(image => image.naturalWidth))).toEqual([160]);
+    images.map(image => image instanceof HTMLImageElement ? image.naturalWidth : 0))).toEqual([160]);
 
   await page.bringToFront();
   for (const [action, filename] of [["Save photo", "Garden_001.jpg"], ["Download all photos (.zip)", "Garden-photos.zip"]]) {

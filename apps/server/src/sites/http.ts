@@ -1,4 +1,4 @@
-import { imageMime, limits, sha256 } from "@wonboard/document";
+import { exifOrientation, imageMime, limits, sha256 } from "@wonboard/document";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -84,21 +84,9 @@ export async function readImage(request: Request) {
       if ([0xc0, 0xc1, 0xc2].includes(marker) && length >= 8) {
         height = view.getUint16(offset + 3); width = view.getUint16(offset + 5);
       }
-      if (marker === 0xe1 && length >= 16 && String.fromCharCode(...data.slice(offset + 2, offset + 8)) === "Exif\0\0") {
-        const tiff = offset + 8, end = offset + length;
-        const order = view.getUint16(tiff), little = order === 0x4949;
-        if (![0x4949, 0x4d4d].includes(order) || view.getUint16(tiff + 2, little) !== 42) throw new HttpError(400, "invalidImage");
-        const directory = tiff + view.getUint32(tiff + 4, little);
-        if (directory < tiff + 8 || directory + 2 > end) throw new HttpError(400, "invalidImage");
-        const count = view.getUint16(directory, little);
-        if (directory + 2 + count * 12 > end) throw new HttpError(400, "invalidImage");
-        for (let i = 0; i < count; i++) {
-          const entry = directory + 2 + i * 12;
-          if (view.getUint16(entry, little) === 0x112 && view.getUint16(entry + 2, little) === 3 && view.getUint32(entry + 4, little) === 1) {
-            orientation = view.getUint16(entry + 8, little);
-            if (orientation < 1 || orientation > 8) throw new HttpError(400, "invalidImage");
-          }
-        }
+      if (marker === 0xe1) {
+        try { orientation = exifOrientation(view, offset, length) ?? orientation; }
+        catch { throw new HttpError(400, "invalidImage"); }
       }
       offset += length;
       scan = marker === 0xda || scan;

@@ -1,3 +1,4 @@
+import { publicJpeg } from "./jpegExport";
 import {
   attachmentFilename,
   attachmentNodes,
@@ -395,13 +396,13 @@ export function toMarkdown(document: WriterDocument): string {
   return restore(join([...(title ? [[headingLine(1, title)]] : []), ...blocks(document.content.content ?? [])]).join("\n") + "\n");
 }
 
-/** 사진 원본. 백업과 같은 기준으로, 없거나 보관 중에 바뀐 사진은 성한 것처럼 내보내지 않는다. */
+/** 게시용 사진. 백업과 같은 기준으로, 없거나 보관 중에 바뀐 사진은 성한 것처럼 내보내지 않는다. */
 export async function photoBytes(draft: Draft, id: string): Promise<ArrayBuffer> {
   const media = draft.document.media[id], blob = draft.blobs[id];
   if (!blob || blob.size !== media.size) throw new DocumentError("missingMedia");
   const buffer = await blob.arrayBuffer();
   if ((await sha256(buffer)) !== media.sha256) throw new Error("damagedPhoto");
-  return buffer;
+  return media.mime === "image/jpeg" ? publicJpeg(buffer) : buffer;
 }
 
 export type SavedFile = { blob: Blob; name: string; photos: number };
@@ -412,7 +413,7 @@ export function textFile(draft: Draft, photo: (name: string) => string): SavedFi
     name: `${saveName(draft.document)}.txt`, photos: imageNames(draft.document).size };
 }
 
-/** 사진이 없으면 .md 하나, 있으면 .md와 `images/` 아래 사진 원본을 묶은 ZIP. */
+/** 사진이 없으면 .md 하나, 있으면 .md와 `images/` 아래 게시용 사진을 묶은 ZIP. */
 export async function markdownFile(draft: Draft): Promise<SavedFile> {
   validateDocument(draft.document);
   const name = saveName(draft.document), names = imageNames(draft.document);

@@ -9,12 +9,18 @@ export function publicJpeg(buffer: ArrayBuffer): ArrayBuffer {
   let pos = 2, start = 0, scan = false, orientation: number | undefined;
   const parts: Uint8Array[] = [];
   while (pos < bytes.length) {
-    if (scan) pos = bytes.indexOf(0xff, pos);
-    if (pos < 0 || bytes[pos] !== 0xff) throw damaged();
-    const markerStart = pos;
+    const markerStart = bytes.indexOf(0xff, pos);
+    if (markerStart < 0) throw damaged();
+    // Bytes between markers are padding. Inside a scan they are image data.
+    if (!scan && markerStart > pos) {
+      parts.push(bytes.subarray(start, pos));
+      start = markerStart;
+    }
+    pos = markerStart;
     while (bytes[pos] === 0xff) pos++;
     const marker = bytes[pos++];
-    if (scan && (marker === 0 || (marker >= 0xd0 && marker <= 0xd7))) continue;
+    // Stuffed bytes and restart markers never carry a segment length.
+    if (marker === 0 || (marker >= 0xd0 && marker <= 0xd7)) continue;
     if (marker === 0xd9) {
       if (!parts.length && pos === bytes.length) return buffer;
       parts.push(bytes.subarray(start, pos));
@@ -31,8 +37,7 @@ export function publicJpeg(buffer: ArrayBuffer): ArrayBuffer {
       parts.push(bytes.subarray(start, markerStart));
       start = pos + length;
       if (marker === 0xe1 && orientation === undefined) {
-        try { orientation = exifOrientation(view, pos, length); }
-        catch { throw damaged(); }
+        orientation = exifOrientation(view, pos, length, "export");
         if (orientation && orientation !== 1) {
           parts.push(Uint8Array.of(
             0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0,

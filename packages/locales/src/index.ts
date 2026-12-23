@@ -363,6 +363,8 @@ export const en = {
     "Could not save. Your changes are still here; download a backup before closing this tab.",
   storageConflict:
     "Another tab changed this document. Editing is paused to protect both copies. Download this copy before reopening.",
+  extensionConflict: "Another tab saved a different version. Save your changes as a new document to keep both.",
+  saveConflictCopy: "Save as new document",
   storageBlocked: "Close other Wonboard tabs to finish opening storage.",
   storageVersionChanged:
     "Storage changed in another tab. Download a backup, then reload Wonboard.",
@@ -813,6 +815,8 @@ export const ko: Record<MessageKey, string> = {
     "저장하지 못했어요. 변경 내용은 화면에 남아 있습니다. 탭을 닫기 전에 백업을 내려받으세요.",
   storageConflict:
     "다른 탭에서 이 문서를 변경했어요. 두 사본을 보호하기 위해 편집을 멈췄습니다. 현재 사본을 백업한 뒤 다시 열어주세요.",
+  extensionConflict: "다른 탭에서 먼저 저장했어요. 여기서 쓴 내용을 새 글로 저장하면 두 글 모두 남아요.",
+  saveConflictCopy: "새 글로 저장",
   storageBlocked: "저장 공간을 열 수 있도록 다른 Wonboard 탭을 닫아주세요.",
   storageVersionChanged:
     "다른 탭에서 저장 형식이 바뀌었습니다. 백업을 받은 뒤 Wonboard를 새로고침하세요.",

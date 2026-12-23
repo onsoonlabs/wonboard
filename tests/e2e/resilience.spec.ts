@@ -14,7 +14,7 @@ test("the untouched bootstrap draft is clean and New stores only the requested d
   await page.getByRole("button", { name: "New document", exact: true }).first().click();
   await expect(page.getByRole("status").last()).toHaveText("Saved locally");
   const stored = await page.evaluate(async () => {
-    const request = indexedDB.open("wonboard-writer-v1", 1);
+    const request = indexedDB.open("wonboard-writer-v1");
     const db = await new Promise<IDBDatabase>((resolve) => {
       request.onsuccess = () => resolve(request.result);
     });
@@ -32,7 +32,7 @@ test("an unsupported newest draft does not trap navigation, creation or backup r
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Add title" })).toBeVisible();
   await page.evaluate(async () => {
-    const request = indexedDB.open("wonboard-writer-v1", 1);
+    const request = indexedDB.open("wonboard-writer-v1");
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
     const tx = db.transaction("drafts", "readwrite");
     for (const [id, schemaVersion, date] of [["valid", 1, "2026-01-01"], ["future", 2, "2026-02-01"]] as const) {
@@ -85,7 +85,7 @@ test("an unsupported newest draft does not trap navigation, creation or backup r
   await expect(page.locator(".document-name")).toHaveText("valid · Post");
   await expect(page.getByText("Read only", { exact: true })).toBeVisible();
   const version = await page.evaluate(async () => {
-    const request = indexedDB.open("wonboard-writer-v1", 1);
+    const request = indexedDB.open("wonboard-writer-v1");
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
     const read = db.transaction("drafts").objectStore("drafts").get("future");
     const version = await new Promise<number>((resolve) => { read.onsuccess = () => resolve(read.result.document.schemaVersion); });
@@ -99,7 +99,7 @@ test("legacy timestamp forms sort by time rather than spelling", async ({ page }
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Add title" })).toBeVisible();
   await page.evaluate(async () => {
-    const request = indexedDB.open("wonboard-writer-v1", 1);
+    const request = indexedDB.open("wonboard-writer-v1");
     const db = await new Promise<IDBDatabase>((resolve) => { request.onsuccess = () => resolve(request.result); });
     const tx = db.transaction("drafts", "readwrite");
     for (const [id, updatedAt] of [["iso", "2026-12-31T00:00:00.000Z"], ["legacy-newer", "12/31/2099"]])
@@ -122,7 +122,7 @@ test("a storage version change freezes editing with reload guidance", async ({ p
   await title.fill("keep this text");
   await expect(page.getByRole("status").last()).toHaveText("Saved locally");
   await page.evaluate(async () => {
-    const request = indexedDB.open("wonboard-writer-v1", 2);
+    const request = indexedDB.open("wonboard-writer-v1", 3);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);

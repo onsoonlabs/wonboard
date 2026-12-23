@@ -47,9 +47,10 @@ function renderNode(
   videoLinksOnly = false,
   tableImages?: TableImages,
   eagerImages = false,
+  videoLinkLabel?: string,
 ): ReactNode {
   const children = node.content?.map((child, i) => (
-    <Fragment key={i}>{renderNode(child, urls, portable, node.type, videoLinksOnly, tableImages, eagerImages)}</Fragment>
+    <Fragment key={i}>{renderNode(child, urls, portable, node.type, videoLinksOnly, tableImages, eagerImages, videoLinkLabel)}</Fragment>
   ));
   const attrs = node.attrs ?? {};
   const margin = portable ? { margin: ["listItem", "tableCell", "tableHeader"].includes(parent) ? "0" : "0 0 1.35em" } : {};
@@ -127,7 +128,8 @@ function renderNode(
   if (node.type === "horizontalRule") return <hr style={portable ? { border: 0, borderTop: "1px solid #bbb", margin: "2em 0" } : undefined} />;
   if (node.type === "video" && isVideo(attrs))
     return (
-      <figure className="wb-video-player">
+      <figure className={videoLinkLabel ? "wb-video-player wb-video-card" : "wb-video-player"}>
+        {videoLinkLabel && <div className="video-symbol" aria-hidden="true">▶</div>}
         {!videoLinksOnly && <iframe
           style={portable ? { width: "100%", aspectRatio: "16 / 9", border: 0 } : undefined}
           src={videoEmbedUrl(attrs)}
@@ -145,7 +147,7 @@ function renderNode(
             rel="noopener noreferrer"
           >
             {attrs.provider === "youtube" ? "YouTube" : "Vimeo"} ·{" "}
-            {attrs.videoId}
+            {attrs.videoId}{videoLinkLabel && <strong>{videoLinkLabel}</strong>}
           </a>
         </figcaption>
       </figure>
@@ -181,15 +183,17 @@ export function DocumentPreview({
   document,
   mediaUrls,
   print = false,
+  videoLinkLabel,
 }: {
   document: WriterDocument;
   mediaUrls: Record<string, string>;
   print?: boolean;
+  videoLinkLabel?: string;
 }) {
   return (
     <article className="document-page preview-page" lang={document.locale} style={{ fontFamily: fontFamily(document.defaultFont) }}>
       <h1 className="document-title">{document.title}</h1>
-      <div className="tiptap">{renderNode(document.content, mediaUrls, false, "", print, undefined, print)}</div>
+      <div className="tiptap">{renderNode(document.content, mediaUrls, false, "", print || !!videoLinkLabel, undefined, print, videoLinkLabel)}</div>
     </article>
   );
 }

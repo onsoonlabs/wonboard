@@ -892,7 +892,8 @@ export default function App({
             {/* 들어온 미리보기 단추와 같은 오른쪽 위에 둔다. */}
             <button ref={previewExit} aria-keyshortcuts="Escape" title="Esc" onClick={() => setPreview(false)}>{t("backToEditing")}</button>
           </header>
-          <DocumentPreview document={draft.document} mediaUrls={urls} />
+          <DocumentPreview document={draft.document} mediaUrls={urls}
+            videoLinkLabel={storageMode === "extension" ? t("openExtensionVideo") : undefined} />
         </div>
       ) : null}
       <input

@@ -232,7 +232,7 @@ export function AttachmentsPanel({
             {t("addVideo")}
           </button>
           <p className="help">{t("autoplayHint")}</p>
-          <p className="help">{t("videoPreviewHint")}</p>
+          <p className="help">{t(storageMode === "extension" ? "extensionVideoHint" : "videoPreviewHint")}</p>
         </section>
         {media.length || videos.length ? (
           <section className="attachment-list">

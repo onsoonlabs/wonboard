@@ -258,6 +258,8 @@ export const en = {
     "Off by default. Browsers or video owners may restrict playback and embedding.",
   videoPreviewHint:
     "The player loads in Preview. Opening it connects to the video provider.",
+  openExtensionVideo: "Open video",
+  extensionVideoHint: "In Preview, choose Open video to watch on YouTube or Vimeo in a new tab.",
   openVideo: "Open original video",
   videoSettingsHint: "Playback settings are in Attachments.",
   attachedImages: "Photos in this document",
@@ -708,6 +710,8 @@ export const ko: Record<MessageKey, string> = {
     "기본은 꺼짐입니다. 브라우저나 영상 소유자의 설정에 따라 재생·삽입이 제한될 수 있어요.",
   videoPreviewHint:
     "미리보기에서 플레이어를 불러옵니다. 이때 영상 제공자와 연결됩니다.",
+  openExtensionVideo: "영상 열기",
+  extensionVideoHint: "미리보기에서 「영상 열기」를 누르면 새 탭에서 YouTube나 Vimeo로 연결됩니다.",
   openVideo: "원본 영상 열기",
   videoSettingsHint: "재생 설정은 첨부 탭에서 바꿀 수 있어요.",
   attachedImages: "이 글에 넣은 사진",

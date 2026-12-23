@@ -434,7 +434,9 @@ export default function App({
   function switchLocale(value: Locale) {
     setLocale(value);
   }
-  const error = writer.error || notice;
+  const error = writer.hasConflict && writer.error === "storageConflict"
+    ? "extensionConflict"
+    : writer.error || notice;
   async function logout() {
     setBusy(true);
     try {
@@ -724,6 +726,11 @@ export default function App({
         {writer.readOnly ? (
           <div className="unsupported">
             <p>{t("readOnly")}</p>
+            {writer.hasConflict && (
+              <button className="pc-save-button" disabled={busy} onClick={() => void writer.saveConflictCopy()}>
+                {t("saveConflictCopy")}
+              </button>
+            )}
             <button
               onClick={() =>
                 download(
@@ -737,6 +744,7 @@ export default function App({
               {t("exportOriginal")}
             </button>
             <button onClick={() => void recoveryBackup()}>{t("backup")}</button>
+            {writer.hasConflict && <DocumentPreview document={draft.document} mediaUrls={urls} print />}
           </div>
         ) : (
           <WonboardEditor

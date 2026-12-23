@@ -49,7 +49,7 @@
     "fake-indexeddb": "6.2.5",
     "pdfjs-dist": "5.4.624",
     "typescript": "7.0.2",
-    "vite": "8.2.4",
+    "vite": "8.2.6",
     "vitest": "5.0.3"
   }
 }

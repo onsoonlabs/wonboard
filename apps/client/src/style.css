@@ -516,6 +516,14 @@ button:not(.icon-button):hover:enabled {
   padding: 32px;
   flex: 1;
 }
+.unsupported:has(.preview-page) {
+  overflow: auto;
+  padding: 16px;
+  min-width: 0;
+}
+.unsupported:has(.preview-page) button {
+  margin: 0 8px 12px 0;
+}
 .unsupported button {
   margin-right: 16px;
   padding: 8px;

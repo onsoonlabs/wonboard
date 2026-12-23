@@ -29,7 +29,7 @@ Wonboard는 글과 사진을 한곳에서 작성하고 보관한 뒤, 원하는 
 ## 베타에서 되는 것과 안 되는 것
 
 - **무료입니다.** 원보드는 전면 무료이고 앞으로도 유료로 바꾸지 않습니다. 가입도, 광고도, 분석 도구도 없습니다.
-- **글은 내 브라우저 안에만 있습니다.** 확장판은 서버가 없고 글과 사진을 어디에도 올리지 않습니다. 그래서 「공유하기」의 공유 링크도 없습니다. 게시판에 올릴 때는 「PC 저장」을 쓰거나 글과 사진을 복사해 붙여 넣습니다.
+- **글은 내 브라우저 안에만 있습니다.** 확장판은 서버가 없고 글과 사진을 어디에도 올리지 않습니다. 그래서 「공유하기」의 공유 링크도 없습니다. 「공유하기」를 누르면 「게시판용으로 옮기기」가 열립니다. 글과 사진을 순서대로 하나씩 복사해 붙여 넣으세요. 사진 붙여넣기를 지원하지 않는 게시판에는 사진을 저장해 첨부하세요.
 - **데스크톱판은 직접 빌드하는 보조용입니다.** 베타 동안에는 설치 파일을 배포하지 않습니다. 데스크톱판(Electron)은 Mac App Store에 올리지 않습니다. Safari 확장은 App Store로 배포합니다.
 - **Windows 데스크톱판은 베타에서 뺍니다.** 실제 Windows 기기에서 확인한 적이 없습니다. Windows에서는 크롬이나 웨일 확장을 쓰세요.
 - **글을 옮기는 길은 ZIP 백업입니다.** 브라우저 확장, 데스크톱판, Sites판 사이에는 자동 동기화가 없습니다. 한쪽에서 「PC 저장」의 백업(.zip)을 받아 다른 쪽의 「백업 가져오기」로 엽니다.
@@ -144,7 +144,7 @@ Sites 기능은 다음 문서를 정본으로 참조합니다. 원보드의 저�
 
 Wonboard is an open-source workspace for people who write thoughtful, image-rich posts and publish them to their communities. Write in a familiar editor, keep drafts together, and reduce repeated formatting and attachment work across forums.
 
-Wonboard is in beta (0.2.0-beta.1). It is free and will stay free, with no sign-up, no ads and no analytics. Wonboard runs as a browser extension for Chrome, Whale and Safari (Mac); the store listings are under review, so the links below say "under review" until they are published. In Chrome it opens in the side panel next to the page you are reading, in Whale it opens in the Whale sidebar, and in Safari the toolbar button opens it in a new tab. Documents and photos are stored only in that browser's extension storage and nothing is uploaded, so the extension has no share links: use Save to PC, or copy the text and photos into the board. **Removing the extension also deletes its writing,** so keep a ZIP backup from Save to PC. The Safari edition cannot download a PDF directly and suggests saving a PDF from the print window instead. Safari on iPhone and iPad will open after it has been checked in TestFlight. The extension asks only for `unlimitedStorage` and, in Chrome, `sidePanel`; it cannot read or change web pages.
+Wonboard is in beta (0.2.0-beta.1). It is free and will stay free, with no sign-up, no ads and no analytics. Wonboard runs as a browser extension for Chrome, Whale and Safari (Mac); the store listings are under review, so the links below say "under review" until they are published. In Chrome it opens in the side panel next to the page you are reading, in Whale it opens in the Whale sidebar, and in Safari the toolbar button opens it in a new tab. Documents and photos are stored only in that browser's extension storage and nothing is uploaded, so the extension has no share links: choose Share, then copy and paste each part in order. If the board blocks pasted photos, save and attach them. **Removing the extension also deletes its writing,** so keep a ZIP backup from Save to PC. The Safari edition cannot download a PDF directly and suggests saving a PDF from the print window instead. Safari on iPhone and iPad will open after it has been checked in TestFlight. The extension asks only for `unlimitedStorage` and, in Chrome, `sidePanel`; it cannot read or change web pages.
 
 - Chrome: Chrome Web Store (under review)
 - Whale: Whale Store (under review)

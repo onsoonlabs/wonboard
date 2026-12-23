@@ -24,13 +24,25 @@ export async function sitesRequest(path: string, init: RequestInit = {}) {
   }
   return response;
 }
-export async function openDraftRepository(mode: StorageMode, onBlocked: () => void, onDisconnected?: () => void): Promise<DraftRepository> {
+export async function openDraftRepository(mode: StorageMode, onBlocked: () => void, onDisconnected?: () => void, onChanged?: () => void): Promise<DraftRepository> {
   if (mode === "desktop") return openDesktopRepository();
   if (mode === "local" || mode === "extension") {
     const db = await openStorage(undefined, onBlocked, onDisconnected);
+    let channel = mode === "extension" && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("wonboard-drafts") : null;
+    if (channel) channel.onmessage = () => onChanged?.();
     return { list: () => loadDrafts(db, true), load: async draft => draft.document.revision === 0 ? draft : loadDraft(db, draft.document.documentId),
-      save: (draft, revision) => saveDraft(db, draft, revision),
-      remove: (id, revision) => removeDraft(db, id, revision), close: () => db.close() };
+      async save(draft, revision) {
+        const result = await saveDraft(db, draft, revision);
+        channel?.postMessage(null);
+        return result;
+      },
+      async remove(id, revision) {
+        await removeDraft(db, id, revision);
+        channel?.postMessage(null);
+      },
+      close() { channel?.close(); channel = null; db.close(); },
+    };
   }
   const uploaded = new Map<string, string>();
   let serverNow = Number.NaN, receivedAt = performance.now();

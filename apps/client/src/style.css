@@ -516,6 +516,14 @@ button:not(.icon-button):hover:enabled {
   padding: 32px;
   flex: 1;
 }
+.unsupported:has(.preview-page) {
+  overflow: auto;
+  padding: 16px;
+  min-width: 0;
+}
+.unsupported:has(.preview-page) button {
+  margin: 0 8px 12px 0;
+}
 .unsupported button {
   margin-right: 16px;
   padding: 8px;
@@ -909,3 +917,12 @@ button:not(.icon-button):hover:enabled {
 .print-root [data-wb-text-box] > * { margin: 0 0 0.8em; }
 .print-root [data-wb-text-box] > :first-child { margin-top: 0; }
 .print-root [data-wb-text-box] > :last-child { margin-bottom: 0; }
+
+.board-dialog { overflow-wrap: anywhere; }
+.board-dialog header button { flex-shrink: 0; }
+.board-dialog ol { padding-left: 1.5em; }
+.board-dialog li { border-top: 1px solid #ddd; padding: 14px 0; }
+.board-dialog li::marker { font-weight: bold; }
+.board-dialog img { display: block; max-width: 100%; max-height: 96px; margin-bottom: 8px; }
+.board-excerpt { white-space: pre-wrap; max-height: 6.4em; overflow: auto; margin: 0 0 8px; }
+.board-dialog span[role=status] { display: block; margin-top: 6px; }

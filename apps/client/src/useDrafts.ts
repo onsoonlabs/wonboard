@@ -61,14 +61,26 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const savedChange = useRef(-1);
   const composing = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deadline = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function cancelSchedule() {
+    if (timer.current) clearTimeout(timer.current);
+    if (deadline.current) clearTimeout(deadline.current);
+    timer.current = deadline.current = null;
+  }
   const running = useRef<Promise<boolean> | null>(null);
   const frozen = useRef(false);
   const disconnected = useRef(false);
   const conflicts = useRef(new Map<string, Draft>());
 
+  // Other tabs may have deleted an original while its local copy still needs saving.
+  function withConflictCopies(items: Draft[]) {
+    if (storageMode !== "extension" || !conflicts.current.size) return items;
+    return [...conflicts.current.values(), ...items.filter(item => !conflicts.current.has(item.document.documentId))];
+  }
+
   function select(value: Draft, clean = false) {
     setSelectionVersion(version => version + 1);
-    if (timer.current) clearTimeout(timer.current);
+    cancelSchedule();
     value = conflicts.current.get(value.document.documentId) ?? value;
     composing.current = false;
     change.current = 0;
@@ -136,7 +148,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           }
           select(loaded, true);
         }
-        publishList(refreshed.sort(newestDraftFirst));
+        publishList(withConflictCopies(refreshed).sort(newestDraftFirst));
         setClockError("");
       } catch {
         connection.invalidateClock?.();
@@ -147,12 +159,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       }
     }
     const onResume = () => {
-      if (storageMode !== "sites") return;
       connection?.invalidateClock?.();
       if (document.visibilityState === "hidden") return;
       refreshNeeded = true; scheduleRefresh();
     };
-    if (storageMode === "sites") {
+    if (storageMode === "sites" || storageMode === "extension") {
       window.addEventListener("focus", onResume); window.addEventListener("pageshow", onResume);
       document.addEventListener("visibilitychange", onResume);
     }
@@ -170,6 +181,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         setStatus("error");
         setError("storageVersionChanged");
       },
+      () => { refreshNeeded = true; scheduleRefresh(); },
     )
       .then(async (value) => {
         connection = value;
@@ -220,19 +232,22 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       window.removeEventListener("focus", onResume); window.removeEventListener("pageshow", onResume);
       document.removeEventListener("visibilitychange", onResume);
       connection?.close();
-      if (timer.current) clearTimeout(timer.current);
+      cancelSchedule();
     };
   }, []);
 
-  const save = useCallback(async (): Promise<boolean> => {
+  const save = useCallback(async (checkpoint = false): Promise<boolean> => {
     if (running.current) {
       const ok = await running.current;
       if (!ok) return false;
-      return save();
+      return save(checkpoint);
     }
-    if (frozen.current || composing.current || !current.current || !db.current)
+    // A local checkpoint only writes the current JSON. It never replaces the
+    // editor or ends an IME session. Switching documents still requires a commit.
+    if (frozen.current || (composing.current && !checkpoint) || !current.current || !db.current)
       return false;
     if (savedChange.current === change.current) return true;
+    cancelSchedule();
     const snapshot = current.current;
     const sequence = change.current;
     setStatus("saving");
@@ -277,6 +292,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
               (d) => d.document.documentId !== unsaved.document.documentId,
             ),
           ]);
+          // The editor unmounts on conflict and may never emit compositionend.
+          composing.current = false;
           frozen.current = true;
           setReadOnly(true);
           setError("storageConflict");
@@ -302,9 +319,13 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   }, []);
   const schedule = () => {
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      void save();
-    }, 350);
+    if (storageMode !== "sites" && !deadline.current) {
+      deadline.current = setTimeout(() => {
+        deadline.current = null;
+        void save(true);
+      }, 3000);
+    }
+    if (!composing.current) timer.current = setTimeout(() => void save(), 350);
   };
   function update(patch: Partial<Draft["document"]>, blobs?: Draft["blobs"]) {
     if (!current.current || frozen.current || operating.current || recovery.length > 0) return;
@@ -319,7 +340,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     change.current++;
     setDraft(current.current);
     setStatus("unsaved");
-    if (!composing.current) schedule();
+    schedule();
   }
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
@@ -333,8 +354,9 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       }
     };
     const persist = () => {
-      if (storageMode === "sites" && current.current && savedChange.current !== change.current)
-        void cacheRecovery(current.current).catch(() => {});
+      if (!current.current || savedChange.current === change.current) return;
+      if (storageMode === "sites") void cacheRecovery(current.current).catch(() => {});
+      else void save(true);
     };
     const hidden = () => { if (document.visibilityState === "hidden") persist(); };
     window.addEventListener("beforeunload", before);
@@ -430,12 +452,25 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   async function withMutation<T>(action: () => Promise<T>): Promise<T | null> {
     if (operating.current || disconnected.current || !db.current || composing.current) return null;
     operating.current = true; setMutating(true);
-    if (timer.current) clearTimeout(timer.current);
+    cancelSchedule();
     try {
       if (!frozen.current && !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return null;
       const result = await action(); setError(""); return result;
     } catch (e) { mutationError(e); return null; }
     finally { operating.current = false; setMutating(false); }
+  }
+  async function saveConflictCopy() {
+    const copy = current.current;
+    if (!copy || !conflicts.current.has(copy.document.documentId)) return;
+    return withMutation(async () => {
+      const repository = db.current!;
+      const originals = await repository.list();
+      const saved = await repository.save(recoveredDraft(copy), 0);
+      conflicts.current.delete(copy.document.documentId);
+      publishList([saved, ...withConflictCopies(originals).sort(newestDraftFirst)]);
+      select(saved, true);
+      return saved;
+    });
   }
   async function loadForMutation(value: Draft) {
     const selected = current.current?.document.documentId === value.document.documentId;
@@ -510,6 +545,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     status,
     error: error || clockError,
     readOnly,
+    hasConflict: !!draft && storageMode === "extension" && conflicts.current.has(draft.document.documentId),
+    saveConflictCopy,
     save,
     saveCurrent,
     update,
@@ -520,7 +557,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     content: (content: ContentNode) => update({ content }),
     composition: (active: boolean) => {
       composing.current = active;
-      if (!active) schedule();
+      if (!active && savedChange.current !== change.current) schedule();
     },
     snapshot: () => current.current,
   };

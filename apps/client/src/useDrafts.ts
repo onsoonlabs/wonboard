@@ -418,22 +418,23 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     });
   }
   async function recoverCopy(copy: RecoveryCopy) {
-    if (operating.current || disconnected.current || !db.current) return false;
-    try {
-      const server = (await db.current.list()).find(d => d.document.documentId === copy.documentId);
-      if (recoveryMode(copy, server) === "new") {
-        if (!(await restore(copy.draft))) return false;
-      } else {
-        if (!(await activate(copy.draft))) return false;
-        // Activate normally loads the server. Only an explicit recovery choice installs the cached body.
-        select(copy.draft);
-        change.current = 1; savedChange.current = 0;
-        setStatus("unsaved");
-        if (!(await save())) return false;
-      }
-      await discardCopy(copy);
-      return true;
-    } catch (e) { setError(e instanceof Error ? e.message : "storageFailed"); return false; }
+    // A conflict belongs to the cached copy, so leave the current editor unfrozen.
+    const recoveryError = (e: unknown) => setError(e instanceof Error ? e.message : "storageFailed");
+    const saved = await withMutation(async () => {
+      const repository = db.current!;
+      const server = (await repository.list()).find(d => d.document.documentId === copy.documentId);
+      const candidate = recoveryMode(copy, server) === "new" ? recoveredDraft(copy.draft) : copy.draft;
+      // The original is already cached. Selecting a dirty draft before the PUT would
+      // cache it again and make the next activation retry a failed recovery.
+      let snapshot: Draft;
+      try { snapshot = withoutUnusedMedia(candidate); }
+      catch (e) { select(candidate, true); throw e; }
+      const result = await repository.save(snapshot, snapshot.document.revision);
+      publishList(items => [result, ...items.filter(d => d.document.documentId !== result.document.documentId)]);
+      select(result, true);
+      return result;
+    }, recoveryError);
+    return saved ? discardCopy(copy) : false;
   }
   async function discardCopy(copy: RecoveryCopy) {
     try {
@@ -449,15 +450,24 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       frozen.current = true; setReadOnly(true); setStatus("error");
     }
   }
-  async function withMutation<T>(action: () => Promise<T>): Promise<T | null> {
-    if (operating.current || disconnected.current || !db.current || composing.current) return null;
+  async function withMutation<T>(
+    action: () => Promise<T>,
+    onError: (e: unknown) => void | Promise<void> = mutationError,
+  ): Promise<T | null> {
+    const repository = db.current;
+    if (operating.current || disconnected.current || !repository || composing.current) return null;
     operating.current = true; setMutating(true);
     cancelSchedule();
     try {
       if (!frozen.current && !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return null;
-      const result = await action(); setError(""); return result;
-    } catch (e) { mutationError(e); return null; }
-    finally { operating.current = false; setMutating(false); }
+      if (db.current !== repository) return null;
+      const result = await action();
+      if (db.current === repository) setError("");
+      return result;
+    } catch (e) {
+      if (db.current === repository) await onError(e);
+      return null;
+    } finally { operating.current = false; setMutating(false); }
   }
   async function saveConflictCopy() {
     const copy = current.current;
@@ -472,6 +482,26 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       return saved;
     });
   }
+  async function refreshTrashList() {
+    const repository = db.current;
+    if (!repository) return;
+    // Keep the original error if the list cannot be read.
+    const all = await repository.list().catch(() => null);
+    if (!all || db.current !== repository) return;
+    let items = all.filter(d => !trashExpired(d.document, clockNow()));
+    const editing = current.current;
+    if (editing && (editing.document.revision === 0 || change.current !== savedChange.current || conflicts.current.has(editing.document.documentId)))
+      items = [editing, ...items.filter(d => d.document.documentId !== editing.document.documentId)];
+    publishList(withConflictCopies(items).sort(newestDraftFirst));
+  }
+  function withTrashMutation<T>(value: Draft, action: () => Promise<T>) {
+    if (value.document.documentId === current.current?.document.documentId) return withMutation(action);
+    return withMutation(action, async e => {
+      if (!(e instanceof StorageConflict)) return mutationError(e);
+      setError("trashConflict");
+      await refreshTrashList();
+    });
+  }
   async function loadForMutation(value: Draft) {
     const selected = current.current?.document.documentId === value.document.documentId;
     const expected = selected ? current.current! : value;
@@ -481,7 +511,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   }
   async function moveToTrash(value: Draft) {
     if (frozen.current) return null;
-    return withMutation(async () => {
+    return withTrashMutation(value, async () => {
       const loaded = await loadForMutation(value);
       if (loaded.document.trashedAt !== undefined) throw new StorageConflict();
       const replacingCurrent = current.current?.document.documentId === loaded.document.documentId;
@@ -499,7 +529,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     });
   }
   async function restoreFromTrash(value: Draft) {
-    return withMutation(async () => {
+    return withTrashMutation(value, async () => {
       const loaded = await loadForMutation(value);
       if (!Number.isFinite(clockNow())) throw new Error("storageFailed");
       if (loaded.document.trashedAt === undefined || trashExpired(loaded.document, clockNow())) throw new Error("trashExpired");
@@ -511,7 +541,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     });
   }
   async function permanentlyRemove(value: Draft, withdrawPublications = false) {
-    return withMutation(async () => {
+    return withTrashMutation(value, async () => {
       if (value.document.trashedAt === undefined) throw new Error("invalidDocument");
       await db.current!.remove(value.document.documentId, value.document.revision, { withdrawPublications, deletionIntent: "manual" });
       publishList(items => items.filter(d => d.document.documentId !== value.document.documentId));
@@ -527,6 +557,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           publishList(items => items.filter(d => d.document.documentId !== value.document.documentId));
         } catch { failures++; }
       }
+      if (failures) await refreshTrashList();
       return failures;
     });
   }

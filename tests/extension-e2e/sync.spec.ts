@@ -1,6 +1,38 @@
 import { expect } from "@playwright/test";
 import { openEditor, test } from "./fixture";
 
+test("a stale trash restore keeps the current document editable", async ({ extension: { context, id } }) => {
+  const first = await openEditor(context, id);
+  await first.locator(".tiptap").fill("Document B");
+  await expect(first.locator(".save-state")).toHaveText("Saved locally");
+  await first.locator(".document-row-actions button").click();
+  await expect(first.locator(".tiptap")).toHaveText("");
+  await first.locator(".tiptap").fill("Document A");
+  await expect(first.locator(".save-state")).toHaveText("Saved locally");
+  const other = await context.newPage();
+  // Delay focus and BroadcastChannel refreshes so this tab still has the old trash row.
+  await other.addInitScript(() => {
+    const schedule = window.setTimeout.bind(window);
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) =>
+      schedule(fn, ms === 100 ? 60000 : ms, ...args)) as typeof window.setTimeout;
+  });
+  await other.goto(first.url());
+  await expect(other.locator(".tiptap")).toHaveText("Document A");
+  for (const page of [first, other]) {
+    await page.locator(".writing-library > footer").getByRole("button", { name: /^Trash/ }).click();
+    await expect(page.locator(".trash-row")).toContainText("Document B");
+  }
+  await first.getByRole("button", { name: "Restore document", exact: true }).click();
+  await expect(first.locator(".trash-row")).toHaveCount(0);
+  await other.getByRole("button", { name: "Restore document", exact: true }).click();
+  await expect(other.getByRole("alert")).toContainText("The selected document changed elsewhere");
+  await expect(other.locator(".trash-row")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Save as new document" })).toHaveCount(0);
+  await expect(other.locator(".tiptap")).toHaveText("Document A");
+  await other.locator(".tiptap").fill("Document A continued");
+  await expect(first.locator(".tiptap")).toHaveText("Document A continued");
+});
+
 for (const conflict of [false, true]) {
   test(conflict ? "keep both versions when editing concurrently" : "continue a tab edit in the side panel", async ({ extension: { context, id } }) => {
     const panel = await openEditor(context, id, "?view=panel", 400);

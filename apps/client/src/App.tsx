@@ -135,6 +135,7 @@ export default function App({
   const [trashDialog, setTrashDialog] = useState<{ action: "move" | "remove" | "empty"; value?: Draft; count: number } | null>(null);
   const [trashUndo, setTrashUndo] = useState<Draft | null>(null);
   const [trashFailures, setTrashFailures] = useState<number | null>(null);
+  const [logoutHeld, setLogoutHeld] = useState(false);
   const importing = useRef(false);
   const [missingImages, setMissingImages] = useState(0);
   const [notice, setNotice] = useState("");
@@ -454,6 +455,8 @@ export default function App({
     ? "extensionConflict"
     : writer.error || notice;
   async function logout() {
+    // 로그아웃은 이 브라우저의 복구본을 모두 지운다. 아직 정하지 않은 사본이 있으면 시작하지 않는다.
+    if (writer.recovery.length) { setLogoutHeld(true); return; }
     setBusy(true);
     try {
       if (writer.readOnly || (await writer.save())) {
@@ -686,6 +689,8 @@ export default function App({
         {backupResult.skipped > 0 && <> {t("backupAllPreviouslySkipped", { count: backupResult.skipped })}</>}
         <button aria-label={t("close")} onClick={() => setBackupResult(null)}><Icon name="close" /></button>
       </div>}
+      {logoutHeld && writer.recovery.length > 0 && <div className="notice error" role="alert">{t("logoutRecoveryPending")}
+        <button aria-label={t("close")} onClick={() => setLogoutHeld(false)}><Icon name="close" /></button></div>}
       {writer.recovery.map(copy => {
         const mode = recoveryMode(copy, writer.list.find(d => d.document.documentId === copy.documentId));
         return <div className="notice recovery-notice" role="status" key={copy.token}>

@@ -181,3 +181,23 @@ test("full-screen preview is left from the same top-right corner it was opened f
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
 });
+
+test("library highlights body matches and follows unsaved edits", async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.goto("/");
+  const body = page.getByRole("textbox", { name: "Document body" });
+  await body.fill("앞 문장 ".repeat(40) + "İ 한강 Park 산책");
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+  const search = page.getByRole("searchbox", { name: "Search titles and text" });
+  await search.fill("park");
+  const mark = page.locator(".document-excerpt mark");
+  await expect(mark).toHaveText("Park");
+
+  await page.clock.pauseAt(start + 60000);
+  await body.fill("제주 바닷가");
+  await expect(page.getByText("No documents found.")).toBeVisible();
+  await search.fill("바닷가");
+  await expect(mark).toHaveText("바닷가");
+  await expect(page.locator(".save-state")).toHaveText("Unsaved changes");
+});

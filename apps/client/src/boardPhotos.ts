@@ -1,5 +1,5 @@
-import { zipFiles, type Draft } from "@wonboard/document";
-import { download, photoBytes, saveName } from "./pcSave";
+import { DocumentError, limits, zipFiles, type Draft } from "@wonboard/document";
+import { download, photoBytes, saveName, type BoardPost } from "./pcSave";
 
 export async function photoBlob(draft: Draft, id: string) {
   return new Blob([await photoBytes(draft, id)], { type: draft.document.media[id].mime });
@@ -24,8 +24,30 @@ export function copyPhoto(draft: Draft, id: string) {
   return navigator.clipboard.write([new ClipboardItem({ "image/png": png(draft, id) })]);
 }
 
-export async function savePhotos(draft: Draft, names: Map<string, string>) {
+export async function photoZip(draft: Draft, names: Map<string, string>, posts: BoardPost[]) {
   const files: Record<string, Uint8Array> = {};
-  for (const [id, name] of names) files[name] = new Uint8Array(await photoBytes(draft, id));
-  download(new Blob([await zipFiles(files)], { type: "application/zip" }), saveName(draft.document) + "-photos.zip");
+  const photos = new Map<string, Uint8Array>();
+  let total = 0;
+  for (const [index, post] of posts.entries()) {
+    const folder = posts.length > 1 ? `part-${index + 1}/` : "";
+    for (const id of new Set(post.photoIds)) {
+      // 원본은 한 번만 읽어도 편마다 들어가는 사본은 크기에 모두 더한다.
+      let bytes = photos.get(id);
+      if (!bytes) {
+        bytes = new Uint8Array(await photoBytes(draft, id));
+        photos.set(id, bytes);
+      }
+      total += bytes.byteLength;
+      if (total > limits.archiveBytes) throw new DocumentError("archiveLimit");
+      files[folder + names.get(id)!] = bytes;
+    }
+  }
+  const data = await zipFiles(files);
+  if (data.byteLength > limits.archiveBytes) throw new DocumentError("archiveLimit");
+  return data;
+}
+
+export async function savePhotos(draft: Draft, names: Map<string, string>, posts: BoardPost[]) {
+  const data = await photoZip(draft, names, posts);
+  download(new Blob([data], { type: "application/zip" }), saveName(draft.document) + "-photos.zip");
 }

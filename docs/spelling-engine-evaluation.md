@@ -1,4 +1,6 @@
-# 한국어 검사 엔진 검토
+# 한국어 검사 엔진 검토 (2026-09-09 당시 기록)
+
+> 이 문서는 지금의 검사기를 설명하지 않는다. 아래의 Hunspell과 GPL 한국어 사전은 배포물에서 빠졌고, 지금은 원보드 자체 검사 코드와 허용 라이선스 자료를 쓴다. 현재 구현과 고지는 [`public/spelling/NOTICE.md`](../public/spelling/NOTICE.md), 자료 출처는 [`third_party/spelling/README.md`](../third_party/spelling/README.md)를 본다.
 
 검토일: 2026-09-09. 새 엔진이나 모델은 아직 설치하지 않았다.
 

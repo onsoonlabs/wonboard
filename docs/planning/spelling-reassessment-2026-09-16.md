@@ -9,7 +9,7 @@
 ```
 uname -a    Darwin Jiui-iMac.local 27.0.0 Darwin Kernel Version 27.0.0 xnu-13432.1.9~1/RELEASE_ARM64_T6000 arm64
 sw_vers     macOS 27.0 (26A428)
-node        v24.18.0  execPath "/Users/jiwon/Library/Application Support/Buzz/runtimes/node/v24.18.0/darwin-arm64/bin/node"  (공백 포함)
+node        v24.18.0  execPath "<홈 폴더>/Library/Application Support/…/bin/node"  (공백 포함)
 pnpm        11.19.0 (corepack, 저장소 packageManager 고정값)
 작업 공간    <repo>/.claude/worktrees/buzz-6  (전용 워크트리, main 체크아웃 미사용)
 local-corpora  이 Mac에 실재(5.6GB, Git 제외). 평가에 사용하지 않았고 원문을 인용하지 않았다

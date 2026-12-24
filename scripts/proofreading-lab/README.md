@@ -52,7 +52,7 @@ Codex 이벤트가 실제 모델 버전을 제공하지 않아 manifest의 모�
 
 Gemini를 명시적으로 사용할 때만 아래 명령에 `--provider gemini`를 추가한다. 이 경로는 자동 대체 수단이 아니다.
 
-Node 22.12 이상이며 추가 패키지를 설치하지 않는다. Overwater와 같은 서비스 계정 환경변수 계약을 사용한다. `GOOGLE_SERVICE_ACCOUNT_KEY_B64`는 API 키 문자열이 아니라 서비스 계정 JSON을 base64로 인코딩한 비밀값이다. 브라우저 변수(`VITE_*`, `NEXT_PUBLIC_*`)에 넣지 않는다.
+Node 22.12 이상이며 추가 패키지를 설치하지 않는다. 서비스 계정 환경변수를 사용한다. `GOOGLE_SERVICE_ACCOUNT_KEY_B64`는 API 키 문자열이 아니라 서비스 계정 JSON을 base64로 인코딩한 비밀값이다. 브라우저 변수(`VITE_*`, `NEXT_PUBLIC_*`)에 넣지 않는다.
 
 - `GCP_PROJECT_ID`: 과금·권한 대상 프로젝트
 - `GCP_LOCATION`: 기본 `global`
@@ -66,7 +66,7 @@ node scripts/proofreading-lab/run.mjs --provider gemini --input local-corpora/ge
 
 기본은 네트워크 호출 없는 준비 실행이다. 실제 호출은 과금 승인 후 같은 명령에 `--live --budget-usd 1`을 추가하고 **새 출력 폴더**를 지정한다. 비밀값은 명령줄에 쓰지 않고 환경변수 또는 Git에서 제외된 환경 파일로 전달한다. 다른 저장소의 환경 파일을 자동 탐색하거나 복사하지 않는다.
 
-Railway에서도 같은 Node 명령과 환경변수를 사용할 수 있는 일회성 실행 구조다. 현재 Railway 서비스·변수·볼륨을 생성하거나 배포하지 않았다. 실제 배포 시 별도 서비스에만 설정하고, 결과 경로에는 비공개 영속 볼륨이 필요하다. 웹 포트나 공개 결과 URL을 만들지 않는다. Railway 자체 비용과 Google 모델 비용은 별개다. 기존 Overwater 서비스의 시작 명령·변수는 바꾸지 않는다.
+Railway에서도 같은 Node 명령과 환경변수를 사용할 수 있는 일회성 실행 구조다. 현재 Railway 서비스·변수·볼륨을 생성하거나 배포하지 않았다. 실제 배포 시 별도 서비스에만 설정하고, 결과 경로에는 비공개 영속 볼륨이 필요하다. 웹 포트나 공개 결과 URL을 만들지 않는다. Railway 자체 비용과 Google 모델 비용은 별개다. 다른 서비스의 시작 명령·변수는 바꾸지 않는다.
 
 ## 출력과 판정
 

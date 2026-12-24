@@ -50,7 +50,6 @@ DB 시각은 SQLite strftime의 정수 밀리초로 비교한다. Julian 실수 
 
 읽기 검색 범위 `tests/e2e`, `tests/sites-e2e`, `tests/helpers`, `packages/editor/src/proofreading`, `apps/server/src/sites`에서 `codex|proofreading-lab|--live` 매치는 없었다. 해당 브라우저 시험은 이미 종료됐으며 이 검색 결과를 저장소 전체의 무외부호출 보증으로 확대하지 않는다.
 
-처음에는 로컬/global git user.name/email이 없어 커밋을 보류했다. 지원이 2026-09-16 채널 이벤트 `f44ed9d31694e26a509c57e6408baa3300c48c733cff9416405b568cfa43bc2a`에서 VPS 커밋 작성자를 기존 규칙대로 유지하라고 확정했다. 따라서 전역 설정은 바꾸지 않고 커밋 명령에 `Ji Won Chung <noname2k@naver.com>`을 적용하며, `Co-authored-by: Codex <noreply@openai.com>`과 기존 규칙의 Signed-off-by를 기록한다. merge·운영 배포는 하지 않는다.
 
 PR 제목안: `fix: enforce Sites trash expiry at server write boundaries`.
 PR은 `Refs #8, #9`로 연결한다. 파일 보관함 2단계가 남아 이슈를 닫지 않는다.

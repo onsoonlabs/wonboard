@@ -14,7 +14,7 @@ The September 11 increment adds only the authored `AHK` acronym to `englishBasic
 
 `node scripts/check-spelling-data-policy.mjs` checks the reviewed payloads and original notices. Passing this narrow license-policy check is not release approval or linguistic accuracy certification. The replacement passed isolated Worker performance and 51 existing UI tests before local promotion. Independent language-quality qualification remains incomplete. No deployment was performed. Historical SCOWL notice files are retained for earlier revisions, but are no longer imported by the Worker UI or notices builder.
 
-The `build`, `build:sites`, and `build:desktop` package scripts now run this check before compilation and stop on failure. Direct tool invocations such as `vite build` bypass these package scripts. Packaging an already-built desktop app does not requalify its existing output. Use the documented build command first; this gate checks source data, not the freshness of a packaged artifact.
+The `build`, `build:sites`, `build:desktop`, and `build:extension` package scripts now run this check before compilation and stop on failure. Direct tool invocations such as `vite build` bypass these package scripts. Packaging an already-built desktop app does not requalify its existing output. Use the documented build command first; this gate checks source data, not the freshness of a packaged artifact.
 
 ## Historical audit before local replacement
 

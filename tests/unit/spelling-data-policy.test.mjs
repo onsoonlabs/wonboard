@@ -10,7 +10,7 @@ const record={file:'asset',sha256:digest,licenses:['MIT'],notices:[{file:'notice
 
 test('all documented application builds run the data policy before compilation',async()=>{
   const {scripts}=JSON.parse(await readFile(new URL('../../package.json',import.meta.url),'utf8'));
-  for(const name of ['build','build:sites','build:desktop']) {
+  for(const name of ['build','build:sites','build:desktop','build:extension']) {
     assert.ok(scripts[name].startsWith('node scripts/check-spelling-data-policy.mjs && '),name);
   }
 });

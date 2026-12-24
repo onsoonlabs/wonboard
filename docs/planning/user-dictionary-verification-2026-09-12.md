@@ -77,7 +77,7 @@ Node190/Vitest146/타입·정책/웹·데스크톱 빌드와 설치 Chrome43개�
 
 ## 작업 위치와 공통 구현
 
-- 정식 경로: `/Users/jiwon/develop/projects/wonboard`; origin `https://github.com/jiwonschol/wonboard.git`; branch `codex/desktop-local-storage`; 시작 HEAD `19ef8f2`.
+- origin `https://github.com/jiwonschol/wonboard.git`; branch `codex/desktop-local-storage`; 시작 HEAD `19ef8f2`.
 - 별도 기존 Claude worktree 2개는 변경하지 않았다. 저장소 내부 AGENTS.md는 없고 상위 공통 규칙 및 work-discipline을 확인했다.
 - 웹 `apps/client`, Windows/macOS `apps/desktop`은 동일한 App과 `packages/editor`를 사용한다. 운영체제별 검사기 복제 없음.
 - 개인 사전은 기존 localStorage 키와 각 브라우저/Electron 프로필에 유지된다. 문서 저장소(웹 IndexedDB, 데스크톱 SQLite, Sites 문서 API)와 분리한다. 기기·계정 동기화 구현 없음. 기존 기본 사전, 자체 통용어 목록, 개인 사전의 소유를 분리했다.

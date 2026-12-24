@@ -150,6 +150,43 @@ test("block handle moves and duplicates blocks", async ({ page }) => {
   await expect(body.locator("p")).toHaveText(["둘", "하나", "하나"]);
 });
 
+test("the block menu opens from the keyboard for the block with the caret", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), blocks = body.locator("p");
+  await body.click();
+  for (const text of ["하나", "둘", "셋"]) { await page.keyboard.type(text); if (text !== "셋") await page.keyboard.press("Enter"); }
+  // 마우스는 첫 블록에 두고 커서는 마지막 블록에 있다.
+  await blocks.first().hover();
+  const handle = page.getByRole("button", { name: "Drag to move. Click for block options." });
+  const beside = async (index: number) => Math.abs((await handle.boundingBox())!.y - (await blocks.nth(index).boundingBox())!.y);
+  await expect.poll(() => beside(0)).toBeLessThan(3);
+  // 본문에서 Shift+Tab 두 번: 제목, 손잡이.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(handle).toBeFocused();
+  await expect.poll(() => beside(2)).toBeLessThan(3);
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Move block up" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(body).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  await menu.getByRole("menuitem", { name: "Duplicate" }).press("Enter");
+  await expect(blocks).toHaveText(["하나", "둘", "셋", "셋"]);
+  await expect(body).toBeFocused();
+});
+
+test("the unused block handle stays out of sight until the keyboard reaches it", async ({ page }) => {
+  await page.goto("/");
+  const handle = page.locator(".block-handle");
+  await expect(handle).toHaveCSS("opacity", "0");
+  await handle.getByRole("button").focus();
+  await expect(handle).toHaveCSS("opacity", "1");
+});
+
 test("markdown paste converts markdown but keeps community plain text", async ({ page }) => {
   await page.goto("/");
   const body = bodyOf(page);

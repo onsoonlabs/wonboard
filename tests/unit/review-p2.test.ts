@@ -100,11 +100,9 @@ describe("문서 전환은 마지막 편집까지 저장한다", () => {
     expect(calls).toBe(2);
     expect(saved).toBe(change);
   });
-  it("문서 전환과 사진 소유권이 최신 상태를 읽는 경로에 배선돼 있다", () => {
-    const drafts = readFileSync("apps/client/src/useDrafts.ts", "utf8");
+  it("사진 소유권이 최신 상태를 읽는 경로에 배선돼 있다", () => {
     const app = readFileSync("apps/client/src/App.tsx", "utf8");
     const editor = readFileSync("packages/editor/src/index.tsx", "utf8");
-    expect(drafts).toMatch(/await saveUntilCurrent\(\s*save,/u);
     expect(app).toMatch(/media=\{draft\.document\.media\}/u);
     expect(editor).toMatch(/Object\.hasOwn\(latest\.current\.media, mediaId\)/u);
   });

@@ -70,6 +70,7 @@ export const en = {
   recoverEdits: "Recover edits",
   recoverAsNew: "Recover as new document",
   discardEdits: "Discard copy",
+  sitesReadFailed: "Could not read your posts from your Site. This does not mean they were deleted. Wonboard tries again when you return to this window.",
   recoverySaveFailed: "Could not save to your Site or keep a recovery copy in this browser. Download a ZIP backup from Save to PC before closing.",
 
   trashBack: "Back to my writing",
@@ -548,6 +549,7 @@ export const ko: Record<MessageKey, string> = {
   recoverEdits: "복구",
   recoverAsNew: "새 글로 복구",
   discardEdits: "버리기",
+  sitesReadFailed: "내 Site에서 글을 읽지 못했습니다. 글이 지워졌다는 뜻은 아닙니다. 이 창으로 돌아오면 다시 읽습니다.",
   recoverySaveFailed: "Site에 저장하지 못했고 이 브라우저에도 보관하지 못했습니다. 닫기 전에 ZIP 백업을 받아 주세요.",
 
   trashBack: "내 글",

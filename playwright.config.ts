@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+import { baseURL, port } from "./tests/e2e/server.ts";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 45000,
@@ -9,7 +11,7 @@ export default defineConfig({
   // 시작도 못 하고 권한 오류로 죽는다. 저장소 안의 상대 경로로 둔다(gitignore).
   outputDir: "./test-results",
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL,
     locale: "en-US",
     viewport: { width: 948, height: 815 },
     screenshot: "only-on-failure",
@@ -17,9 +19,9 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run dev",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: true,
+    command: `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${port} --strictPort`,
+    url: baseURL,
+    reuseExistingServer: false,
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"],

@@ -89,7 +89,7 @@ Sites판은 ChatGPT 로그인을 사용합니다. 소유자가 아직 없는 새
 
 ### 그만 쓰기
 
-삭제 전에 [백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)를 받으세요. 사이트를 지워도 내 브라우저에 남는 자료와 지우는 방법은 [지우는 방법](https://onsoonlabs.github.io/wonboard/privacy.html#delete)에 있습니다. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
+삭제 전에 [지우거나 옮기기 전에 할 일](https://onsoonlabs.github.io/wonboard/privacy.html#backup)을 순서대로 끝내세요. 원보드를 쓴 모든 브라우저에서 저장하지 못한 편집을 먼저 복구하고, 그다음 글과 보관함 파일을 백업합니다. 사이트를 지워도 내 브라우저에 남는 자료와 지우는 방법은 [지우는 방법](https://onsoonlabs.github.io/wonboard/privacy.html#delete)에 있습니다. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
 
 ### Sites 기능별 공식 안내
 

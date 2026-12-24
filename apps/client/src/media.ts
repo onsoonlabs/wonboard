@@ -18,6 +18,19 @@ type ImageInsertionEditor = {
   getJSON(): ContentNode;
 };
 
+export function createMediaNode(media: Media) {
+  return {
+    type: "media",
+    attrs: {
+      mediaId: media.id,
+      width: Math.max(40, Math.min(600, media.width)),
+      align: "left",
+      alt: "",
+      caption: "",
+    },
+  };
+}
+
 export function insertImagesWhenAccepted(
   editor: ImageInsertionEditor,
   position: number,
@@ -29,16 +42,7 @@ export function insertImagesWhenAccepted(
     .insertContentAt(
       position,
       imported.flatMap((item) => [
-        {
-          type: "media",
-          attrs: {
-            mediaId: item.media.id,
-            width: Math.max(40, Math.min(600, item.media.width)),
-            align: "left",
-            alt: "",
-            caption: "",
-          },
-        },
+        createMediaNode(item.media),
         { type: "paragraph" },
       ]),
     )

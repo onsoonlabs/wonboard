@@ -45,6 +45,7 @@ import {
 import { WritingLibrary } from "../../apps/client/src/WritingLibrary";
 import {
   importImages,
+  createMediaNode,
   insertImagesWhenAccepted,
   verifyDecodedImage,
 } from "../../apps/client/src/media";
@@ -425,6 +426,13 @@ describe("사진 원본은 편집기가 삽입을 받아들인 뒤에만 보관�
       blob: new Blob([new Uint8Array([1])], { type: "image/png" }),
     },
   ];
+
+  it("새 사진의 표시 폭을 40~600으로 제한한다", () => {
+    const widths = [1, 39, 40, 601].map(
+      (width) => createMediaNode({ ...imported[0].media, width }).attrs.width,
+    );
+    expect(widths).toEqual([40, 40, 40, 600]);
+  });
 
   it("문서 한계가 transaction을 거부하면 media commit도 하지 않는다", () => {
     let committed = 0;

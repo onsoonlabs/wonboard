@@ -14,6 +14,35 @@ test("library backup keeps unattached files, leaves trash out and restores them 
   }))));
 });
 
+test("file library saves a 32px image together with a text file", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.getByRole("tab", { name: "Attachments 0", exact: true }).click();
+  await page.locator(".attachments-panel").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  await panel.locator('input[type="file"][multiple]').setInputFiles([
+    { name: "small.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") },
+    { name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one") },
+  ]);
+  await panel.getByRole("checkbox", { name: "small.png", exact: true }).check();
+  await panel.getByRole("checkbox", { name: "one.txt", exact: true }).check();
+  await panel.getByRole("button", { name: "Insert selected files" }).click();
+  const body = page.getByRole("textbox", { name: "Document body" });
+  const checkFiles = async () => {
+    await expect(body.locator("img")).toHaveJSProperty("naturalWidth", 32);
+    await expect(body.getByRole("link", { name: "one.txt", exact: true })).toBeVisible();
+  };
+  await checkFiles();
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  await page.reload();
+  await checkFiles();
+});
+
 for (const width of [390, 1440]) for (const locale of ["ko", "en"] as const) {
   test(`library backup controls and scope notice stay inside the panel in ${locale} at ${width}px`, async ({ page }, testInfo) => {
     const text = locale === "ko"

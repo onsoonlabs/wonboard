@@ -190,4 +190,4 @@ The browser extension is the main edition; the experimental Sites edition remain
 
 문의 창구는 [GitHub Issues](https://github.com/onsoonlabs/wonboard/issues)입니다. 문제와 제안을 남겨 주세요. 새 버전 소식은 [Releases](https://github.com/onsoonlabs/wonboard/releases)와 [릴리스 RSS](https://github.com/onsoonlabs/wonboard/releases.atom)에 올라옵니다.
 
-See [implementation plan](docs/planning/web-first-plan.md), [progress and remaining checks](docs/planning/progress.md), and [Gnuboard dependency research](docs/reference/gnuboard-open-source.md). Wonboard's own code is MIT; third-party components retain their respective licenses. See `public/THIRD_PARTY_NOTICES.txt` and any component-specific notices included with the version you use.
+See the [document format](docs/architecture/document-v1.md) and [Gnuboard dependency research](docs/reference/gnuboard-open-source.md). Wonboard's own code is MIT; third-party components retain their respective licenses. See `public/THIRD_PARTY_NOTICES.txt` and any component-specific notices included with the version you use.

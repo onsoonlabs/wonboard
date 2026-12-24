@@ -26,7 +26,7 @@ npx -y pnpm@11.19.0 build:extension
 | `screenshots/ko-1-editor.png`, `ko-2-spelling.png`, `en-1-editor.png`, `en-2-spelling.png` | 세 스토어 스크린샷(1280×800) |
 
 **제출 전에 한 번 확인할 것.**
-- 개인정보 안내 주소 https://onsoonlabs.github.io/wonboard/privacy.html#extension 을 열어 「브라우저 확장판」 절이 보이는지 본다. 이 절은 이 PR이 머지되고 소개 사이트가 다시 배포돼야 보인다. 소개 사이트 배포(pages 워크플로)는 `v0.2.0-beta.1` 태그가 원격에 있어야 통과한다.
+- 개인정보 안내 주소 https://onsoonlabs.github.io/wonboard/privacy.html#extension 을 열어 「브라우저 확장판」 절이 보이는지 본다. 소개 사이트 배포(pages 워크플로)는 `v0.2.0-beta.1` 태그가 원격에 있어야 통과한다.
 - 계획서 §6 "지원이 정할 것" 1번(아이콘 역방향 이미지 검색과 KIPRIS 상표 검색)을 할지 정한다. 제출 뒤에 아이콘을 바꾸면 세 스토어 모두 다시 심사를 받는다.
 
 ## 1. 크롬 웹스토어
@@ -57,11 +57,11 @@ npx -y pnpm@11.19.0 build:extension
 
 ## 3. App Store (Mac Safari, 그리고 iPad)
 
-Apple Developer Program은 이미 가입돼 있다(2026년 6월쯤, 갱신 2027년 6월쯤). Mac이나 Xcode 없이 App Store Connect 웹에서 Apple이 앱을 만들어 준다.
+Apple Developer Program 가입이 필요하다. Mac이나 Xcode 없이 App Store Connect 웹에서 Apple이 앱을 만들어 준다.
 
 ### 3-1. 올리기 전에 내 Mac Safari에서 한 번 확인하기 (권장, 약 10분)
 
-이 작업 세션은 Mac Safari 화면을 누를 수 없어 Mac Safari 안에서의 확인을 하지 못했다(계획서 §8). 서명한 Mac 앱이 Safari에 확장으로 등록되는 데까지는 확인했다. 제출 전에 지원이 한 번 해 본다.
+이 작업 세션은 Mac Safari 화면을 누를 수 없어 Mac Safari 안에서의 확인을 하지 못했다([계획서](../planning/browser-extension-plan-2026-11-30.md) §8). 서명한 Mac 앱이 Safari에 확장으로 등록되는 데까지는 확인했다. 제출 전에 지원이 한 번 해 본다.
 
 1. 터미널에서 저장소 폴더로 가서 Xcode 프로젝트를 만든다. 앱 이름은 영어 `Wonboard`로 둔다(한글 이름을 주면 포장 도구가 번들 ID를 `com.yourCompany.-------`로 바꾼다). 스토어에 보이는 이름은 확장 안의 「원보드」 그대로다.
    ```bash
@@ -81,7 +81,7 @@ Apple Developer Program은 이미 가입돼 있다(2026년 6월쯤, 갱신 2027�
 6. Safari를 완전히 끈다(⌘Q). 다시 열고(서명 없이 빌드했다면 3번을 다시 켜고) 원보드 단추를 누른다. 방금 쓴 글과 사진이 그대로 있으면 통과다.
 7. 결과를 계획서 §8의 C·D·E 절에 한 줄 적는다. 글이나 사진이 사라지면 계획서 §5의 폐기 기준에 걸리므로 App Store 제출을 멈추고 크롬·웨일만 낸다.
 
-같은 순서를 iPad 시뮬레이터에서 해 본 결과는 통과였다(계획서 §8). 시뮬레이터에서는 키보드가 떠 있는 동안 사진 단추를 눌러도 사진 선택 메뉴가 뜨지 않았고, 키보드를 내린 뒤 누르면 떴다. 실기기에서도 같은지 TestFlight에서 본다.
+같은 순서를 iPad 시뮬레이터에서 해 본 결과는 통과였다([계획서](../planning/browser-extension-plan-2026-11-30.md) §8). 시뮬레이터에서는 키보드가 떠 있는 동안 사진 단추를 눌러도 사진 선택 메뉴가 뜨지 않았고, 키보드를 내린 뒤 누르면 떴다. 실기기에서도 같은지 TestFlight에서 본다.
 
 ### 3-2. App Store Connect에 올리기
 

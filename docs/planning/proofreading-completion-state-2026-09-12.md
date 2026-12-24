@@ -24,9 +24,9 @@ Luna 정상 완료96호출(진단16개/클리앙12개/후속4개×3역할)을 �
 
 ## 177 — Google Cloud 페르소나 검증기 준비
 
-지원이 로컬 모델의 자원 소모를 피하고 Google Cloud 및 Overwater의 서버 환경변수 방식으로 검증할 것을 요청했다. Qwen 로컬 실험 제안은 이 요청으로 대체한다. 실제 정식 경로 `/Users/jiwon/develop/projects/web-novel-workstation`(origin jiwonschol/novel,main)을 읽었으며 Claude 확장·절제·재작성 중심이라 포크하지 않았다. 원보드의 `scripts/proofreading-lab/`에 별도 Node 실행기를 구현했다. 기존 제품 UI·검사기·사용자 사전·다른 저장소는 바꾸지 않았다.
+지원이 로컬 모델의 자원 소모를 피하고 Google Cloud와 서버 환경변수 방식으로 검증할 것을 요청했다. Qwen 로컬 실험 제안은 이 요청으로 대체한다. 원보드의 `scripts/proofreading-lab/`에 별도 Node 실행기를 구현했다. 기존 제품 UI·검사기·사용자 사전·다른 저장소는 바꾸지 않았다.
 
-Overwater 인증 계약은 GOOGLE_SERVICE_ACCOUNT_KEY_B64·GCP_PROJECT_ID와 서비스 계정 OAuth다. API 키 문자열과 구별한다. 새 패키지 설치 없이 서버 환경변수만 받는다. 맞춤법/원문 보존/인터넷 문맥3역할에 원문만 각각 보내고 정답과 다른 역할 출력을 감춘다. 원문 위치 검증, correct/review/protect, 의견 비교, 생각 토큰 비용, 호출 전 예산 검사, 실패 중단·무재시도, 비공개 결과·정적HTML을 구현했다. 다수결이나 동일 모델 합의를 정답으로 만들지 않는다. 개인 사전은 전송하지 않는다.
+인증 계약은 GOOGLE_SERVICE_ACCOUNT_KEY_B64·GCP_PROJECT_ID와 서비스 계정 OAuth다. API 키 문자열과 구별한다. 새 패키지 설치 없이 서버 환경변수만 받는다. 맞춤법/원문 보존/인터넷 문맥3역할에 원문만 각각 보내고 정답과 다른 역할 출력을 감춘다. 원문 위치 검증, correct/review/protect, 의견 비교, 생각 토큰 비용, 호출 전 예산 검사, 실패 중단·무재시도, 비공개 결과·정적HTML을 구현했다. 다수결이나 동일 모델 합의를 정답으로 만들지 않는다. 개인 사전은 전송하지 않는다.
 
 진단용16문장×3역할=48호출 준비 실행은 네트워크0회, 보수적 예약 추정USD0.3640075다. 파일은 Git 제외된 local-corpora/gemini-persona-pilot에 보존한다. 독립 표본이 아니다. 검증기6개 시험(전체 호출은 모의 통신), 전체Node323개, 타입, diff검사 통과. 실제 Google 인증·Gemini 생성·Railway 배포는 미실행이다.
 

@@ -8,15 +8,15 @@
 
 지원이 직접 사진을 첨부하고 내보내기에서 공개로 등록했지만, Site 전체가 `Only you`여서 이미지 주소도 익명 요청에 401을 반환했다. 원보드의 게시 등록과 Sites의 사이트 접근 정책이 다른 설정이라는 것이 실제 원인이었다. 이후 지원이 초안·원본 보호를 확인한 뒤 시험 Site를 인터넷에서 접근 가능하게 바꾸고, 이미 공개로 지정한 사진 한 장을 검증하도록 명시적으로 승인했다.
 
-- 기존 Work 작업 `6a9e143d-6b18-83ee-a349-a7ad9443b813`이 실제 배포 코드와 소유자 검사를 확인한 뒤 같은 Site의 접근을 `Anyone on the internet / public`으로 변경했다. 접근 정책 revision은 2다. 소스 버전 2·환경 revision 1·기존 `succeeded` 배포는 유지했고 재배포는 필요하지 않았다.
+- 기존 Work 작업이 실제 배포 코드와 소유자 검사를 확인한 뒤 같은 Site의 접근을 `Anyone on the internet / public`으로 변경했다. 접근 정책 revision은 2다. 소스 버전 2·환경 revision 1·기존 `succeeded` 배포는 유지했고 재배포는 필요하지 않았다.
 - Work 작업은 문서 1건·원본 1건·게시 레코드 1건이며 공개 대상도 승인된 1개뿐임을 읽기 조회로 확인했다. 실제 배포 checkout의 82개 단위 테스트와 빌드가 통과했고, 정적 파일 11개에서 문서 내용·식별자와 소유자 값의 노출을 검사했다고 보고했다. 추가 파일 공개·사용자 자료 변경·DB 마이그레이션·GitHub 작업은 하지 않았다.
 - 별도로 이 로컬 작업의 `pnpm typecheck`와 81개 단위 테스트를 재실행해 통과했다. 이 수치는 Work checkout의 82개와 구분한다.
-- 로그인·쿠키·Authorization 없이 실제 게시용 이미지 URL을 GET/HEAD한 결과 모두 200, `image/png`, 225,182바이트였다. SHA-256은 `5a0c8fc26bae950de6a1f020a5b658f38b28ebc104f80b6c69b3848e52eb1b45`로 Work가 보고한 게시용 객체와 일치했다. `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: cross-origin`, 만료 query 없는 기존 주소를 확인했다.
+- 로그인·쿠키·Authorization 없이 실제 게시용 이미지 URL을 GET/HEAD한 결과 모두 200, `image/png`, 225,182바이트였다. SHA-256은 Work가 보고한 게시용 객체와 일치했다. `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: cross-origin`, 만료 query 없는 기존 주소를 확인했다.
 - 같은 공개 상태에서 실제 문서 본문·문서 목록·원본 사진·게시 상태 목록 API에 익명 GET을 보내 모두 `401 application/json`을 확인했다. 임의의 클라이언트 사용자 식별 헤더를 보낸 목록 요청도 401이었다. 이는 실제 다른 계정으로 로그인한 시험을 대신하지 않는다.
 - 사용자 Chrome 프로필과 분리된 새 Chrome 문맥에서 다른 출처의 실제 HTML 페이지를 열었다. 외부 img 요청에 쿠키·Authorization이 없고, 이미지의 자연 크기는 **1200×512**, 로드 완료 상태였다. 프레임워크 오류 화면이나 브라우저 오류·경고는 없었고 실제 표시 화면을 캡처해 확인했다.
 - 같은 익명 브라우저로 Site 루트를 열면 원보드 로그인 안내가 보이고 문서 편집기는 없었다. 지원의 기존 로그인 크롬에서는 새로고침 후에도 본문·사진·문서 목록·저장 완료 표시가 유지됐다.
 
-시험 주소는 [Wonboard Media Lifecycle Test](https://wonboard-media-test.b79fff42-6d7b-4203-81c5-342635917d97.chatgpt.site), 공개 사진 주소는 [게시용 PNG](https://wonboard-media-test.b79fff42-6d7b-4203-81c5-342635917d97.chatgpt.site/media/7d0e31bd-f7cc-4d3f-97ab-6d42638d2a59)다. API·브라우저 검증 결과와 두 스크린샷은 `/private/tmp/wonboard-public-check.7lBGy2/`에만 두었으며 시험 서버와 임시 브라우저는 종료했다. Browser 플러그인 스킬은 없어 외부 익명 시험에 기존 Playwright를 사용했고, 실제 사용자 크롬은 CUA로 확인했다. 새 도구나 의존성을 설치하지 않았다.
+API·브라우저 검증 결과와 두 스크린샷은 `/private/tmp/wonboard-public-check.7lBGy2/`에만 두었으며 시험 서버와 임시 브라우저는 종료했다. Browser 플러그인 스킬은 없어 외부 익명 시험에 기존 Playwright를 사용했고, 실제 사용자 크롬은 CUA로 확인했다. 새 도구나 의존성을 설치하지 않았다.
 
 이번 완료 범위는 승인된 사진 한 장의 공개 접근과 외부 표시, 익명 문서·원본 접근 차단이다. 실제 다른 계정 로그인, 사진 업로드 후 재배포 지속성, 공개 철회·재공개, 실제 커뮤니티의 HTML 서식 호환, 장기 보존은 아직 검증하지 않았다. 사용자의 게시용 사진은 철회하거나 삭제하지 않았다. 원본은 UI에서 183KB였지만 다시 인코딩한 게시용 PNG는 약 220KiB이므로, 게시용 변환이 항상 용량을 줄인다고 표현하지 않는다. 원본 비공개 안내는 여전히 맞으며, 게시 등록과 실제 외부 접근 가능 여부를 나눠 보여주는 UI 개선은 별도 후속 과제다.
 
@@ -31,20 +31,20 @@
 - 합성 70바이트 PNG 첨부는 브라우저 자동화의 `fileChooser.setFiles`가 `Not allowed`를 반환해 수행하지 못했다. 제한을 우회하지 않았다. 현재 시험 문서의 사진은 0장이며 실제 R2 업로드·복원을 통과했다고 기록하지 않는다. 개인 사진이나 기존 초안은 업로드하지 않았다.
 - 로컬 `pnpm typecheck`, `pnpm test` 81개, `pnpm build:sites`가 통과했다. Sites E2E는 새 설치 상태 확인 시험을 포함해 최종 3개 통과(7.5초). 계정 확인 중 쓰기 요청이 없고 390px 화면 안에 연결 ID가 들어오는 것도 검사했다. E2E 저장소·인증은 여전히 로컬 대역이다. 빌드의 500kB 경고는 남아 있다.
 
-현재 시험 주소는 [Wonboard Media Lifecycle Test](https://wonboard-media-test.b79fff42-6d7b-4203-81c5-342635917d97.chatgpt.site)다. 다음은 실제 사진 한 장의 비공개 저장·복원 검증이다. 익명 이미지 공개, 외부 삽입, 재배포 후 이미지 보존과 철회 검증은 아직 남아 있다. 아래 기록은 각 이전 단계의 검증 시점을 보존한다.
+다음은 실제 사진 한 장의 비공개 저장·복원 검증이다. 익명 이미지 공개, 외부 삽입, 재배포 후 이미지 보존과 철회 검증은 아직 남아 있다. 아래 기록은 각 이전 단계의 검증 시점을 보존한다.
 
 Work 작업의 최종 결과는 소스 버전 2·환경 revision 1의 `succeeded`, `Only you`, 소유자 1명·기타 사용자/그룹 0명을 확인했다. 공식 Sites 연결·Drizzle 변경 19개 파일의 재사용 patch를 해당 작업의 아티팩트로 제공했으며 보고된 ZIP SHA-256은 `592d0ae9394f89a66bb442fad1292732be261a4b5fa7689f563f819b8e2c961d`다. 실제 환경값·계정 식별자·설치 UI 세 파일 변경을 제외했다고 보고했다. 이 ZIP은 로컬 다운로드·작업 폴더·보존 아티팩트에서 해시가 일치하는 파일을 찾지 못했고, 실제 배포 checkout도 로컬에 남아 있지 않았다. 공식 문서 기준의 재사용 설정·초기 마이그레이션과 현재 서버 구조를 맞춘 [배포 설정 안내](../install/sites-deployment.md)를 추가했다. 실제 배포됐던 코드와 대조하지 못함. 기존 시험 사이트 변경과 실제 배포는 수행하지 않았다.
 
 ## 2026-09-07 Sites Work 경로의 실제 생성 시험
 
-지원의 후속 승인으로 별도 ChatGPT Work 작업 `6a9e143d-6b18-83ee-a349-a7ad9443b813`을 생성했다. 일반 Chat 대화와 달리 이 작업에서 실제 Sites 생성 도구가 확인됐다는 응답을 받았고, ChatGPT의 Sites 목록에서도 새 `Wonboard Media Lifecycle Test`가 `Only you · 게시되지 않음` 상태로 생성된 것을 직접 확인했다. 기존 `Onsoon Labs` 항목은 `8월 12일 · Only you` 상태로 유지됐으며 수정하지 않았다. 생성 확인과 배포·실제 인증·이미지 보존 성공은 별개다.
+지원의 후속 승인으로 별도 ChatGPT Work 작업을 생성했다. 일반 Chat 대화와 달리 이 작업에서 실제 Sites 생성 도구가 확인됐다는 응답을 받았고, ChatGPT의 Sites 목록에서도 새 `Wonboard Media Lifecycle Test`가 `Only you · 게시되지 않음` 상태로 생성된 것을 직접 확인했다. 기존 `Onsoon Labs` 항목은 `8월 12일 · Only you` 상태로 유지됐으며 수정하지 않았다. 생성 확인과 배포·실제 인증·이미지 보존 성공은 별개다.
 
 - 미커밋 Sites 구현과 계획서를 포함한 78개 파일을 `wonboard-sites-source.zip`으로 이 Work 작업에 첨부해 전달했다. 압축 크기 177,522바이트, SHA-256 `488b9af70a293c01fb12ccfcb80e5178da982c438be27c46212b8475d8178c68`이다.
 - 모든 `.env` 파일, `.git`, `.DS_Store`, 개인 초안·사진, 의존성 설치 폴더, 빌드 결과와 로그를 제외했다. 실제 로컬 비밀번호 값의 후보 파일 미포함을 값 출력 없이 검사했다.
 - 새 시험 Site에 필요한 공식 Sites 연결·Drizzle 도구와 초기 시험 DB 생성은 승인됐다. 기존 데이터·사이트, 새 유료 구매, 실제 사용자 자료 공개, GitHub push·PR·merge는 범위 밖이다.
 - 전달 시점의 로컬 소스로 `pnpm typecheck`, `pnpm test`(81개), `pnpm build:sites`를 다시 실행해 통과했다. 500kB 번들 경고는 그대로다. 이 재실행에서는 브라우저 시험을 추가하지 않았으며 아래 E2E 수치는 이전 실행 기록이다.
 
-후속 결과로 Work 작업이 최초 비공개 배포 `succeeded`를 보고했다. 주소는 [Wonboard Media Lifecycle Test](https://wonboard-media-test.b79fff42-6d7b-4203-81c5-342635917d97.chatgpt.site)다. Work 결과에는 허용 사용자 1명·다른 사용자/그룹 0명, D1 네 테이블이 비어 있음, R2 `MEDIA` 연결 준비가 기록됐다. 해당 checkout에서는 빌드와 82개 단위 테스트가 통과했다고 보고했다. 이 수치는 로컬에서 직접 실행한 81개와 구분한다.
+후속 결과로 Work 작업이 최초 비공개 배포 `succeeded`를 보고했다. Work 결과에는 허용 사용자 1명·다른 사용자/그룹 0명, D1 네 테이블이 비어 있음, R2 `MEDIA` 연결 준비가 기록됐다. 해당 checkout에서는 빌드와 82개 단위 테스트가 통과했다고 보고했다. 이 수치는 로컬에서 직접 실행한 81개와 구분한다.
 
 실제 `/api/sites/identity` 주소를 브라우저에서 열어 플랫폼 로그인 → 기존 ChatGPT 계정 선택 → 시험 Site로 기본 프로필을 공유하는 첫 동의 화면까지 확인했다. 동의는 누르지 않았다. 표시된 범위는 이름·사용자명·이메일·프로필 사진이며 ChatGPT 대화 기록은 포함되지 않는다. 승인이 끝난 뒤 Site별 ID를 해당 Work 작업에 전달하고 서버의 소유자 설정에 연결하는 것이 재진입 지점이다.
 

@@ -2,8 +2,7 @@
 
 이 문서는 [파일 보관·공유 이슈 #9](https://github.com/jiwonschol/wonboard/issues/9)와
 [전체 추적 #12](https://github.com/jiwonschol/wonboard/issues/12)의 확정 제품 계약이다.
-지원의 2026-09-16 결정(Buzz triage 이벤트
-`f44ed9d31694e26a509c57e6408baa3300c48c733cff9416405b568cfa43bc2a`)을 반영한다.
+2026-09-16 제품 결정을 반영한다.
 이 주제에서 이전 계획의 제안과 충돌하면 이 계약을 따른다. 계약 확정은 구현·배포 완료를 뜻하지 않는다.
 
 ## 제품의 목적

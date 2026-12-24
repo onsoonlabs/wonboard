@@ -532,15 +532,53 @@ export const characterCount = (text: string, locale: Locale) => {
     count++;
   return count;
 };
+const searchText = (text: string, locale: Locale) =>
+  text.normalize("NFC").toLocaleLowerCase(locale);
+
 export function matchesQuery(
   text: string,
   query: string,
   locale: Locale,
 ): boolean {
-  return text
-    .normalize("NFC")
-    .toLocaleLowerCase(locale)
-    .includes(query.normalize("NFC").toLocaleLowerCase(locale));
+  return searchText(text, locale).includes(searchText(query, locale));
+}
+
+export function prepareTextSearch(text: string, locale: Locale) {
+  const normalized = text.normalize("NFC");
+  const value = normalized.toLocaleLowerCase(locale);
+  // 위치가 달라질 때만 원문과 검색용 문자열을 대조한다. 긴 글은 글자 경계에서
+  // 나눠 두고, 일치한 구간 안에서만 한 글자씩 원래 자리를 찾는다.
+  const blocks: { start: number; end: number; from: number; to: number }[] = [];
+  const segmenter = normalized !== text || value.length !== text.length
+    ? new Intl.Segmenter(locale) : undefined;
+  if (segmenter) {
+    const segments = segmenter.segment(text);
+    let from = 0, start = 0;
+    while (from < text.length) {
+      const last = segments.containing(Math.min(from + 1023, text.length - 1))!;
+      const to = last.index + last.segment.length;
+      const end = start + searchText(text.slice(from, to), locale).length;
+      blocks.push({ start, end, from, to });
+      from = to;
+      start = end;
+    }
+  }
+  function original(position: number, end: boolean) {
+    if (!segmenter) return position + (end ? 1 : 0);
+    const block = blocks.find(item => position < item.end)!;
+    let offset = block.start;
+    for (const { segment, index } of segmenter.segment(text.slice(block.from, block.to))) {
+      offset += searchText(segment, locale).length;
+      if (position < offset) return block.from + index + (end ? segment.length : 0);
+    }
+    return block.to;
+  }
+  return (query: string) => {
+    const needle = searchText(query, locale);
+    const index = value.indexOf(needle);
+    if (index < 0 || !needle) return;
+    return { from: original(index, false), to: original(index + needle.length - 1, true) };
+  };
 }
 export const isComposingKey = (e: {
   isComposing?: boolean;

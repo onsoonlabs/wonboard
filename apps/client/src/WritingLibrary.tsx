@@ -1,25 +1,10 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@wonboard/editor";
-import {
-  matchesQuery,
-  plainText,
-  type Draft,
-  type Locale,
-} from "@wonboard/document";
+import type { Draft, Locale } from "@wonboard/document";
+import { excerpt, searchDrafts } from "./writingSearch";
 import { translator } from "@wonboard/locales";
 import { trashDaysRemaining, trashExpired } from "./trash";
-import { newestDraftFirst } from "./storage";
 import type { StorageMode } from "./draftRepository";
-
-function excerpt(draft: Draft): string {
-  try {
-    return plainText(draft.document.content).slice(0, 160);
-  } catch {
-    // Future-format documents stay selectable so their raw bytes can be
-    // recovered. Their unknown content shape must not take down the library.
-    return "";
-  }
-}
 
 export function WritingLibrary({
   draft,
@@ -67,17 +52,14 @@ export function WritingLibrary({
     return () => clearInterval(timer);
   }, [clockNow]);
   const trashed = list.filter(d => d.document.trashedAt !== undefined && !trashExpired(d.document, now));
-  const documents = [
+  const deferredQuery = useDeferredValue(query);
+  const results = useMemo(() => showTrash ? [] : searchDrafts([
     draft,
-    ...list.filter((d) => d.document.documentId !== draft.document.documentId),
-  ]
-    .sort(newestDraftFirst)
-    .filter(
-      (d) =>
-        d.document.trashedAt === undefined && matchesQuery(d.document.title, query, locale) &&
-        (!recent ||
-          Date.now() - Date.parse(d.document.updatedAt) < 7 * 86400000),
-    );
+    ...list.filter(d => d.document.documentId !== draft.document.documentId),
+  ], deferredQuery, locale), [draft, list, deferredQuery, locale, showTrash]);
+  const documents = recent
+    ? results.filter(({ draft }) => Date.now() - Date.parse(draft.document.updatedAt) < 7 * 86400000)
+    : results;
   return (
     <aside className="writing-library" aria-label={t("documents")}>
       {showTrash ? <>
@@ -129,13 +111,16 @@ export function WritingLibrary({
       <input
         className="writing-search"
         type="search"
-        aria-label={t("search")}
-        placeholder={t("search")}
+        aria-label={t("writingSearch")}
+        placeholder={t("writingSearch")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      <span className="visually-hidden" aria-live="polite" aria-atomic="true">
+        {deferredQuery && t("writingResults", { count: documents.length })}
+      </span>
       <nav className="document-list" aria-label={t("myWriting")}>
-        {documents.map((d) => (
+        {documents.map(({ draft: d, before, match, after }) => (
           <Fragment key={d.document.documentId}><button
             aria-current={
               draft.document.documentId === d.document.documentId
@@ -155,7 +140,7 @@ export function WritingLibrary({
             </time>
             <strong>{d.document.title || t("untitled")}</strong>
             <span className="document-excerpt">
-              {excerpt(d) || t("emptyExcerpt")}
+              {match ? <>{before}<mark>{match}</mark>{after}</> : excerpt(d) || t("emptyExcerpt")}
             </span>
           </button>
           {d.document.documentId === draft.document.documentId && <div className="document-row-actions">

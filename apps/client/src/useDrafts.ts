@@ -418,22 +418,23 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     });
   }
   async function recoverCopy(copy: RecoveryCopy) {
-    if (operating.current || disconnected.current || !db.current) return false;
-    try {
-      const server = (await db.current.list()).find(d => d.document.documentId === copy.documentId);
-      if (recoveryMode(copy, server) === "new") {
-        if (!(await restore(copy.draft))) return false;
-      } else {
-        if (!(await activate(copy.draft))) return false;
-        // Activate normally loads the server. Only an explicit recovery choice installs the cached body.
-        select(copy.draft);
-        change.current = 1; savedChange.current = 0;
-        setStatus("unsaved");
-        if (!(await save())) return false;
-      }
-      await discardCopy(copy);
-      return true;
-    } catch (e) { setError(e instanceof Error ? e.message : "storageFailed"); return false; }
+    // A conflict belongs to the cached copy, so leave the current editor unfrozen.
+    const recoveryError = (e: unknown) => setError(e instanceof Error ? e.message : "storageFailed");
+    const saved = await withMutation(async () => {
+      const repository = db.current!;
+      const server = (await repository.list()).find(d => d.document.documentId === copy.documentId);
+      const candidate = recoveryMode(copy, server) === "new" ? recoveredDraft(copy.draft) : copy.draft;
+      // The original is already cached. Selecting a dirty draft before the PUT would
+      // cache it again and make the next activation retry a failed recovery.
+      let snapshot: Draft;
+      try { snapshot = withoutUnusedMedia(candidate); }
+      catch (e) { select(candidate, true); throw e; }
+      const result = await repository.save(snapshot, snapshot.document.revision);
+      publishList(items => [result, ...items.filter(d => d.document.documentId !== result.document.documentId)]);
+      select(result, true);
+      return result;
+    }, recoveryError);
+    return saved ? discardCopy(copy) : false;
   }
   async function discardCopy(copy: RecoveryCopy) {
     try {
@@ -449,14 +450,14 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       frozen.current = true; setReadOnly(true); setStatus("error");
     }
   }
-  async function withMutation<T>(action: () => Promise<T>): Promise<T | null> {
+  async function withMutation<T>(action: () => Promise<T>, onError = mutationError): Promise<T | null> {
     if (operating.current || disconnected.current || !db.current || composing.current) return null;
     operating.current = true; setMutating(true);
     cancelSchedule();
     try {
       if (!frozen.current && !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return null;
       const result = await action(); setError(""); return result;
-    } catch (e) { mutationError(e); return null; }
+    } catch (e) { onError(e); return null; }
     finally { operating.current = false; setMutating(false); }
   }
   async function saveConflictCopy() {

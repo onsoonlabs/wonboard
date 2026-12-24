@@ -1,5 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
-import { newDraft } from "@wonboard/document";
+import { newDraft, type WriterDocument } from "@wonboard/document";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { syntheticPng } from "../helpers/sites-runtime";
@@ -29,12 +29,12 @@ async function seed(request: APIRequestContext, photo = false) {
   }
   return { id, url };
 }
-async function expectCachedEdits(page: Page, text: string) {
+async function expectCachedEdits(page: Page, text: string, present = true) {
   await expect.poll(() => page.evaluate(async expected => {
     const moduleUrl = "/apps/client/src/recoveryCache.ts";
     const { listRecovery } = await import(moduleUrl);
     return (await listRecovery()).some((copy: { draft: unknown }) => JSON.stringify(copy.draft).includes(expected));
-  }, text)).toBe(true);
+  }, text)).toBe(present);
 }
 for (const action of ["update", "trash", "delete"] as const) test(`resume reconciles a clean current draft after remote ${action}`, async ({ page, request }) => {
   const { id } = await seed(request), path = `/api/documents/${id}`;
@@ -223,6 +223,69 @@ test("offline editing can be recovered explicitly after reopening online", async
   await expect(page.locator(".recovery-notice")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Document body" })).toContainText("Offline recovery text");
   expect(JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Offline recovery text");
+});
+const documentPath = "**/api/documents/*";
+async function failDocumentPuts(page: Page) {
+  await page.route(documentPath, route => route.request().method() === "PUT"
+    ? route.fulfill({ status: 503, json: { error: "storageFailed" } }) : route.continue());
+}
+async function leaveUnsentEditsInFirstTab(page: Page, other: Page) {
+  for (const tab of [page, other]) {
+    await tab.goto("/");
+    await expect(tab.getByRole("textbox", { name: "Document body" })).toContainText("Saved original");
+  }
+  await failDocumentPuts(page);
+  await page.getByRole("textbox", { name: "Document body" }).fill("Unsent from A");
+  await expect(page.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(page, "Unsent from A");
+}
+async function expectBothBodies(request: APIRequestContext, id: string) {
+  const { documents }: { documents: WriterDocument[] } = await (await request.get("/api/documents", { headers })).json();
+  expect(documents).toHaveLength(2);
+  expect(JSON.stringify(documents.find(d => d.documentId === id)?.content)).toContain("Edited in B");
+  expect(JSON.stringify(documents.find(d => d.documentId !== id)?.content)).toContain("Unsent from A");
+}
+test("two tabs keep unsent edits when the other tab saves the same document", async ({ page, context, request }) => {
+  const { id } = await seed(request), other = await context.newPage();
+  await leaveUnsentEditsInFirstTab(page, other);
+  await other.getByRole("textbox", { name: "Document body" }).fill("Edited in B");
+  await expect(other.getByText("Saved to my Site", { exact: true })).toBeVisible();
+  await expectCachedEdits(other, "Edited in B", false);
+  await expectCachedEdits(other, "Unsent from A");
+  await page.close();
+  await other.reload();
+  await expect(other.getByRole("textbox", { name: "Document body" })).toContainText("Edited in B");
+  await other.getByRole("button", { name: "Recover as new document" }).click();
+  await expect(other.locator(".recovery-notice")).toHaveCount(0);
+  await expect(other.getByRole("textbox", { name: "Document body" })).toContainText("Unsent from A");
+  await expectBothBodies(request, id);
+});
+test("two tabs recover newest in place and retry the older copy as a new document", async ({ page, context, request }) => {
+  const { id } = await seed(request), other = await context.newPage();
+  await leaveUnsentEditsInFirstTab(page, other);
+  await page.close();
+  await failDocumentPuts(other);
+  await other.getByRole("textbox", { name: "Document body" }).fill("Edited in B");
+  await expect(other.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(other, "Edited in B");
+  await other.close();
+  const reopened = await context.newPage(); await reopened.goto("/");
+  const recover = reopened.getByRole("button", { name: "Recover edits", exact: true });
+  await expect(recover).toHaveCount(2);
+  await recover.first().click();
+  const asNew = reopened.getByRole("button", { name: "Recover as new document" });
+  await expect(asNew).toBeEnabled();
+  await expect(reopened.locator(".tiptap")).toContainText("Edited in B");
+  await expect(reopened.locator(".tiptap")).toHaveAttribute("contenteditable", "false");
+  await failDocumentPuts(reopened);
+  await asNew.click();
+  await expect(reopened.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(reopened, "Unsent from A");
+  await reopened.unroute(documentPath);
+  await asNew.click();
+  await expect(reopened.locator(".recovery-notice")).toHaveCount(0);
+  await expect(reopened.locator(".tiptap")).toHaveAttribute("contenteditable", "true");
+  await expectBothBodies(request, id);
 });
 test("a recovery copy never silently revives a document moved to trash elsewhere", async ({ page, context, request }) => {
   const { id } = await seed(request); await page.goto("/");

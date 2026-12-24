@@ -259,7 +259,8 @@ function wordAt(doc: ProseMirrorNode, pos: number) {
 
 export function WonboardEditor(props: WonboardEditorProps) {
   const latest = useRef(props);
-  const pastedCount = useRef(0);
+  // 파일이 함께 오면 HTML은 붙이지 않는다. 그때는 이 글에 있던 사진의 표식도 빠진 것으로 센다.
+  const pastedCount = useRef({ html: 0, withFiles: 0 });
   latest.current = props;
   const t = translator(props.locale);
   const [tick, setTick] = useState(0);
@@ -359,7 +360,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
     },
     onTransaction: ({ transaction }) => {
       // 한도 검사를 통과한 붙여넣기만 여기까지 온다. 사진만 있으면 본문은 그대로일 수 있다.
-      if (transaction.getMeta("paste")) latest.current.onMissingImages?.(pastedCount.current);
+      if (transaction.getMeta("paste")) latest.current.onMissingImages?.(pastedCount.current.html);
       setTick((n) => n + 1);
     },
     editorProps: {
@@ -437,11 +438,12 @@ export function WonboardEditor(props: WonboardEditorProps) {
       // 단축키와 오른쪽 클릭 메뉴가 모두 지나는 자리에서 센다. 코드 블록과 서식 없이
       // 붙이기는 글자 쪽을 지난다.
       transformPastedHTML: (html) => {
-        pastedCount.current = countMissingImages(pastedImages(html), latest.current.media);
+        const images = [...pastedImages(html)];
+        pastedCount.current = { html: countMissingImages(images, latest.current.media), withFiles: countMissingImages(images, {}) };
         return html;
       },
       transformPastedText: (text) => {
-        pastedCount.current = 0;
+        pastedCount.current = { html: 0, withFiles: 0 };
         return text;
       },
       handlePaste: (view, event) => {
@@ -456,7 +458,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
           return view.pasteHTML(markdownToHtml(text));
         }
         void current.onImages(files, view.state.selection.from, editor!,
-          event.clipboardData?.types.includes("text/html") ? pastedCount.current : 0);
+          event.clipboardData?.types.includes("text/html") ? pastedCount.current.withFiles : 0);
         return true;
       },
       handleDrop: (view, event) => {

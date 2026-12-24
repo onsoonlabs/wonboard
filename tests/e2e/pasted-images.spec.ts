@@ -66,6 +66,19 @@ test("HTML과 함께 넣은 파일과 이 초안에서 복사한 사진은 빠�
   await expect(notice(page)).toHaveCount(0);
 });
 
+test("파일과 함께 붙인 HTML 속 이 초안의 사진은 들어오지 않으므로 빠졌다고 알린다", async ({ page }) => {
+  const bytes = [...await page.screenshot({ clip: { x: 0, y: 0, width: 80, height: 80 } })];
+  await paste(page, "<img>", "", bytes);
+  const media = page.locator(".wb-media");
+  await expect(media).toHaveCount(1);
+  const id = await media.getAttribute("data-media-id");
+  await expect(body(page)).toBeEditable();
+  await body(page).press("End");
+  await paste(page, `<figure data-wonboard-media="${id}"><img></figure><img>`, "", bytes);
+  await expect(media).toHaveCount(2);
+  await expect(notice(page)).toContainText("1 image.");
+});
+
 test("코드 블록에는 글자만 붙인다", async ({ page }) => {
   await page.locator(".writing-block").first().selectOption("codeBlock");
   await paste(page, "<p>코드<img></p>", "코드");

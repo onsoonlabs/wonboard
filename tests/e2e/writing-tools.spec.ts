@@ -250,3 +250,44 @@ test("a photo that would no longer fit in a full document is refused with a reas
   await expect(editor.locator(":scope > *")).toHaveCount(paragraphs);
   await expect(page.locator(".save-state")).toHaveText(/^Saved /, { timeout: 20000 });
 });
+
+for (const where of ["toolbar", "inspector"] as const)
+  test(`passing the font size field in the ${where} with the keyboard keeps the sizes of the selection`, async ({ page }) => {
+    await page.goto("/");
+    const editor = page.locator(".tiptap");
+    await editor.click();
+    await editor.evaluate(node => {
+      const data = new DataTransfer();
+      data.setData("text/html", '<p><span style="font-size: 24px">ABC</span><span style="font-size: 12px">DEF</span></p>');
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: data });
+      node.dispatchEvent(event);
+    });
+    const sizes = () => editor.locator("span[style*=font-size]").evaluateAll(items => items.map(item => (item as HTMLElement).style.fontSize));
+    expect(await sizes()).toEqual(["24px", "12px"]);
+    await editor.press("ControlOrMeta+a");
+    if (where === "inspector") await page.getByRole("tab", { name: "Block", exact: true }).click();
+    const size = page.locator(where === "toolbar" ? ".writing-toolbar:not(.writing-toolbar-expanded) .writing-size" : ".writing-toolbar-expanded .writing-size");
+    for (const key of ["Tab", "Shift+Tab", "Enter"]) {
+      await size.focus();
+      await size.press(key);
+      await expect(size).not.toBeFocused();
+      expect(await sizes()).toEqual(["24px", "12px"]);
+    }
+    // 고치다 만 값은 Escape로 버린다.
+    await size.fill("40");
+    await size.press("Escape");
+    expect(await sizes()).toEqual(["24px", "12px"]);
+    // 직접 고치면 한 번만 적용되고, 지우면 기본 크기로 돌아간다.
+    await size.fill("30");
+    await size.press("Tab");
+    expect(await sizes()).toEqual(["30px"]);
+    await size.fill("18");
+    await size.press("Enter");
+    expect(await sizes()).toEqual(["18px"]);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    expect(await sizes()).toEqual(["30px"]);
+    await size.fill("");
+    await size.press("Tab");
+    expect(await sizes()).toEqual([]);
+  });

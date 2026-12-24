@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import { writingFonts, primaryFontIds, type FontId, type Locale } from "@wonboard/document";
 import { translator } from "@wonboard/locales";
@@ -34,6 +34,12 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
   const disabled = !editor.isEditable || composing || editor.isActive("media") || editor.isActive("video");
   const effectiveSize = attrs.fontSize ?? block.fontSize;
   const [size, setSize] = useState(String(effectiveSize ?? ""));
+  // 칸에 보이는 크기는 선택한 글의 첫 크기일 뿐이다. 직접 고쳤을 때만 선택 전체에 적용한다.
+  const sizeEdited = useRef(false);
+  function resetSize() {
+    sizeEdited.current = false;
+    setSize(String(effectiveSize ?? ""));
+  }
   const [showFontNotice, setShowFontNotice] = useState(false);
   const selectedFont = attrs.fontFamily ?? defaultFont;
   function selectFont(id: string) {
@@ -53,7 +59,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
     if (font.id === "system") return "System Gothic";
     return font.family.split(",")[0].replaceAll('"', '').replace(" Variable", "");
   }
-  useEffect(() => setSize(String(effectiveSize ?? "")), [effectiveSize, editor.state.selection.from, editor.state.selection.to]);
+  useEffect(resetSize, [effectiveSize, editor.state.selection.from, editor.state.selection.to]);
   function setStyle(key: string, value: string | number | null, focus = true) {
     if (disabled || editor.view.composing) return;
     const chain = editor.chain();
@@ -61,10 +67,12 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
     chain.setMark("textStyle", { [key]: value }).run();
   }
   function applySize(focus: boolean) {
+    if (!sizeEdited.current) { if (focus) editor.commands.focus(); return; }
+    sizeEdited.current = false;
     const value = Number(size);
     if (size === "") setStyle("fontSize", null, focus);
     else if (Number.isFinite(value) && value >= 12 && value <= 96) setStyle("fontSize", value, focus);
-    else setSize(String(effectiveSize ?? ""));
+    else resetSize();
   }
   const hasFiles = selectionHasFiles(editor);
   function clearFormatting() {
@@ -108,10 +116,10 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
         </select>
         <input className="writing-size" type="number" min="12" max="96" step="1"
           aria-label={t("writingSize")} title={t("writingSize")} value={size} placeholder="—"
-          onChange={e => setSize(e.target.value)} onBlur={() => applySize(false)}
+          onChange={e => { sizeEdited.current = true; setSize(e.target.value); }} onBlur={() => applySize(false)}
           onKeyDown={e => {
             if (e.key === "Enter") { e.preventDefault(); applySize(true); }
-            if (e.key === "Escape") { setSize(String(effectiveSize ?? "")); editor.commands.focus(); }
+            if (e.key === "Escape") { resetSize(); editor.commands.focus(); }
           }} />
         <span className="toolbar-divider" aria-hidden="true" />
         {(["bold", "italic", "underline", "strike"] as const).map((mark, i) => (

@@ -174,3 +174,22 @@ test("a file dropped while the file library is open appears in its list right aw
   });
   await expect(panel.getByText("dropped-into-library.txt")).toBeVisible();
 });
+
+test("library search matches NFC and NFD and keeps download names", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".writing-library").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  const names = ["사진.txt".normalize("NFD"), "café.txt"];
+  await panel.locator('input[type="file"][multiple]').setInputFiles(names.map(name => ({
+    name, mimeType: "text/plain", buffer: Buffer.from("text"),
+  })));
+  const files = panel.locator(".file-library-name");
+  await expect(files).toHaveCount(2);
+  for (const [query, name] of [["사진", names[0]], ["café".normalize("NFD"), names[1]]]) {
+    await panel.getByRole("searchbox").fill(query);
+    await expect(files).toHaveText([name]);
+    const download = page.waitForEvent("download");
+    await panel.getByRole("button", { name: "Download file", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe(name);
+  }
+});

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { translator, en, type MessageKey } from "@wonboard/locales";
-import { exportLibraryBackup, restoreLibraryBackup, type Locale, type LibraryBackupFailure } from "@wonboard/document";
+import { exportLibraryBackup, matchesQuery, restoreLibraryBackup, type Locale, type LibraryBackupFailure } from "@wonboard/document";
 import { download } from "./pcSave";
 import { fileExpired, type FileLibrary, type LibraryFile, type FileShare, type DistributedPhoto, type SharedWriting, type StorageUsage } from "./fileLibrary";
 
@@ -101,7 +101,7 @@ export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, 
     <p>{t(key, { count: items.length })}</p>
     <ul>{items.map(item => <li key={item.id}>{item.filename} — {t(Object.hasOwn(en, item.reason) ? item.reason as MessageKey : "storageFailed")}</li>)}</ul>
   </> : null;
-  const visible = files.filter(file => Boolean(file.trashedAt) === trash && file.filename.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)));
+  const visible = files.filter(file => Boolean(file.trashedAt) === trash && matchesQuery(file.filename, query, locale));
   return <div className={embeddedTrash ? "file-trash" : "file-library-backdrop"}>
     <section ref={panel} tabIndex={-1} className={embeddedTrash ? "file-trash-panel" : "file-library-panel"} role={embeddedTrash ? undefined : "dialog"} aria-modal={embeddedTrash ? undefined : true} aria-label={t("fileLibrary")}
       onKeyDown={event => {
@@ -137,7 +137,7 @@ export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, 
       {library.sharing && !embeddedTrash ? <><p>{t("shareFileNotice")}</p><label>{t("shareExpiry")}<input type="datetime-local" value={expiry} onChange={event => setExpiry(event.target.value)} /></label></> : null}
       {error || clockError ? <p ref={errorNotice} role="alert">{t((error || clockError) as MessageKey)} <button disabled={busy} onClick={() => void run(refresh)}>{t("trashRetry")}</button></p> : null}
       {failed.length ? <div role="status">{failed.map(file => file.name).join(", ")} <button disabled={busy} onClick={() => void upload(failed)}>{t("fileRetry")}</button></div> : null}
-      {loading ? <p role="status">{t("loading")}</p> : distributed ? <ul className="file-library-list">{shares.filter(share => (share.filename ?? share.fileId).toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale))).map(share => <li key={share.id}>
+      {loading ? <p role="status">{t("loading")}</p> : distributed ? <ul className="file-library-list">{shares.filter(share => matchesQuery(share.filename ?? share.fileId, query, locale)).map(share => <li key={share.id}>
         <strong className="file-library-name">{share.filename ?? share.fileId}</strong>
         <span>{t(share.active ? "shareActive" : "shareInactive")}</span>
         <input aria-label={share.filename ?? share.fileId} readOnly value={new URL(share.url, location.origin).href} onFocus={event => event.target.select()} />
@@ -169,14 +169,14 @@ export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, 
           setTimeout(() => URL.revokeObjectURL(url), 60000);
         })}>{t("fileDownload")}</button>
       </li>)}</ul>}
-      {distributed ? <ul className="file-library-list">{photos.filter(photo => (photo.filename ?? photo.id).toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale))).map(photo => <li key={photo.id}>
+      {distributed ? <ul className="file-library-list">{photos.filter(photo => matchesQuery(photo.filename ?? photo.id, query, locale)).map(photo => <li key={photo.id}>
         <strong className="file-library-name">{photo.filename || photo.id}</strong><span>{t(photo.published ? "shareActive" : "shareInactive")}</span>
         <input aria-label={photo.filename || photo.id} readOnly value={new URL(photo.url, location.origin).href} onFocus={event => event.target.select()} />
         <button disabled={busy || !photo.published} onClick={() => void run(() => library.sharing!.changePhoto(photo, "revoke"))}>{t("shareRevoke")}</button>
         <button disabled={busy} onClick={() => { if (window.confirm(t("deleteDistributedNotice"))) void run(() => library.sharing!.changePhoto(photo, "delete")); }}>{t("shareDelete")}</button>
       </li>)}</ul> : null}
       {distributed ? <section aria-label={t("sharedWriting")}><h3>{t("sharedWriting")}</h3><ul className="file-library-list">
-        {writings.filter(writing => writing.title.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale))).map(writing => <li key={writing.id}>
+        {writings.filter(writing => matchesQuery(writing.title, query, locale)).map(writing => <li key={writing.id}>
           <strong className="file-library-name">{writing.title || t("untitled")}</strong><span>{t(writing.active ? "shareActive" : "shareInactive")}</span>
           <input aria-label={t("sharedWritingUrl")} readOnly value={new URL(writing.url, location.origin).href} onFocus={event => event.target.select()} />
           <a href={`/api/snapshots/${writing.id}/preview/`} target="_blank" rel="noopener noreferrer">{t("previewSnapshot")}</a>

@@ -180,3 +180,18 @@ for (const locale of ["en","ko"] as const) for (const width of [1440,390]) test(
   await sidebar.locator(".file-library-tools").getByRole("button",{name:locale==="en"?"My writing":"내 글",exact:true}).click();
   await expect(sidebar.locator(".trash-row")).toContainText("Recoverable writing");
 });
+
+test("distributed file search matches an NFD name with an NFC query", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".writing-library").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  const name = "사진.txt".normalize("NFD");
+  await panel.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from("text") });
+  await panel.getByRole("button", { name: "Create public file link", exact: true }).click();
+  const file = panel.locator("strong.file-library-name");
+  await expect(file).toHaveText(name);
+  await panel.getByRole("searchbox").fill("other");
+  await expect(file).toHaveCount(0);
+  await panel.getByRole("searchbox").fill("사진");
+  await expect(file).toHaveText(name);
+});

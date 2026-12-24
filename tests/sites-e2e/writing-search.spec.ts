@@ -78,3 +78,50 @@ test("search uses the newer text after another device changes a long post", asyn
   await search(page).fill("mountain");
   await expect(rows(page)).toHaveText(["Long post"]);
 });
+
+test("search does not show the new text of a post under its old title", async ({ page, request }) => {
+  await put(request, "gone", "Gone post", "가".repeat(300) + " old", 1);
+  await open(page, request);
+  await expect(rows(page)).toHaveCount(4);
+  // 다른 기기에서 하나는 고치고 하나는 고쳐서 휴지통에 넣었다. 이 화면의 목록은 아직 옛것이다.
+  await put(request, "long", "Renamed post", "가".repeat(300) + " mountain", 1, 1);
+  const stored = await (await request.get("/api/documents/gone", { headers })).json();
+  expect((await request.put("/api/documents/gone", { headers, data: { ...stored, title: "Trashed post", trashedAt: new Date().toISOString(),
+    content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "가".repeat(300) + " mountain" }] }] } } })).status()).toBe(200);
+  await search(page).fill("mountain");
+  await expect(page.getByText("The full text of 1 post could not be searched.")).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await search(page).fill("post");
+  await expect(rows(page)).toHaveText(["Open post", "Short post", "Long post"]);
+  await search(page).fill("mountain");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(rows(page)).toHaveText(["Renamed post"]);
+  await expect(page.getByText("could not be searched")).toHaveCount(0);
+});
+
+test("ending a search cancels what it was still reading and lets go of the text", async ({ page, request }) => {
+  await open(page, request);
+  let release = () => {}, reads = 0, cancelled = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  page.on("requestfailed", item => { if (item.url().endsWith("/api/documents/long")) cancelled++; });
+  await page.route("**/api/documents/long", async route => { reads++; await held; await route.continue().catch(() => {}); });
+  for (let round = 1; round <= 3; round++) {
+    await search(page).fill("harbour");
+    await expect.poll(() => reads).toBe(round);
+    await search(page).fill("");
+    await expect.poll(() => cancelled).toBe(round);
+  }
+  await expect(page.getByText("could not be searched")).toHaveCount(0);
+  release();
+  await search(page).fill("harbour");
+  await expect(rows(page)).toHaveText(["Long post"]);
+  // 검색어를 고치는 동안은 읽은 본문을 다시 쓰고, 검색을 끝내면 놓아준다.
+  await search(page).fill("harb");
+  await expect(rows(page)).toHaveText(["Long post"]);
+  expect(reads).toBe(4);
+  await search(page).fill("");
+  await expect(rows(page)).toHaveCount(3);
+  await search(page).fill("harbour");
+  await expect(rows(page)).toHaveText(["Long post"]);
+  expect(reads).toBe(5);
+});

@@ -2,6 +2,13 @@ import { test, expect } from "./fixtures";
 import { libraryRoundTrip } from "../helpers/library-backup";
 
 test("library backup keeps unattached files, leaves trash out and restores them as new files", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const getAll = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.transaction.db.name === "wonboard-files-v1" && this.name === "files") throw new Error("Unexpected files.getAll()");
+      return getAll.apply(this, args);
+    };
+  });
   await libraryRoundTrip(page, testInfo, "local", () => page.goto("/").then(() => page.evaluate(() => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("wonboard-files-v1");
     request.onerror = () => reject(request.error);

@@ -11,7 +11,9 @@ export const findKey = new PluginKey<FindState>("wonboardFind");
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const fold = (text: string) => {
   const lower = text.toLowerCase();
-  return lower.length === text.length ? lower : text;
+  // 길이가 달라지는 글자(İ)만 그대로 두고 나머지는 대소문자를 무시한다.
+  return lower.length === text.length ? lower
+    : Array.from(text, char => char.toLowerCase().length === char.length ? char.toLowerCase() : char).join("");
 };
 // 그리스어 Σ는 단어 끝에서만 ς로 바뀐다. 후보를 넓게 찾고 실제 범위만 다시 fold한다.
 const searchValue = (nfc: string) => nfc.toLowerCase().replaceAll("ς", "σ");

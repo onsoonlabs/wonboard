@@ -1,6 +1,6 @@
 import { limits, withoutUnusedMedia, type Draft, type Locale } from "@wonboard/document";
 import { translator } from "@wonboard/locales";
-import { recoveredDraft } from "./trash";
+import { recoveredDraft, type NewIds } from "./trash";
 
 function copyTitle(title: string, locale: Locale) {
   if (!title) return "";
@@ -11,8 +11,8 @@ function copyTitle(title: string, locale: Locale) {
   return title.slice(0, segments.containing(end)!.index) + suffix;
 }
 
-export function duplicateDraft(source: Draft, locale: Locale, fileIds?: Map<string, string>): Draft {
-  const { document, blobs } = recoveredDraft(withoutUnusedMedia(source), fileIds);
+export function duplicateDraft(source: Draft, locale: Locale, ids?: NewIds): Draft {
+  const { document, blobs } = recoveredDraft(withoutUnusedMedia(source), ids);
   const { schemaVersion, documentId, revision, updatedAt, defaultFont, autoRenameAttachments, content, media, files } = document;
   return { document: {
     schemaVersion, documentId, revision, updatedAt, locale: document.locale,

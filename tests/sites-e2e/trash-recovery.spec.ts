@@ -562,3 +562,44 @@ test("a recovery copy whose body cannot be read still leaves the editor and its 
   const zip = unzipSync(new Uint8Array(await readFile((await (await downloading).path())!)));
   expect(JSON.parse(strFromU8(zip["document.json"])).content).toEqual({ type: "doc", content: "A newer body" });
 });
+test("retrying a failed recovery as a new document neither piles up attachments nor saves twice", async ({ page, request }) => {
+  const bytes = Buffer.from("private notes");
+  expect((await request.put("/api/files/notes?name=notes.txt", { headers: { ...headers, "Content-Type": "text/plain" }, data: bytes })).status()).toBe(201);
+  const { document } = newDraft("en"), path = `/api/documents/${document.documentId}`;
+  document.title = "With notes";
+  document.files = { notes: { id: "notes", originalName: "notes.txt", mime: "text/plain", size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
+  document.content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "fileRef", attrs: { fileId: "notes", label: "notes.txt" } }] }] };
+  expect((await request.put(path, { headers, data: document })).status()).toBe(200);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("With notes");
+  // 서버의 글이 앞서 나가 복구본은 새 글로만 되살릴 수 있다.
+  await page.evaluate(async ({ document, text }) => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    const { cacheRecovery } = await import(moduleUrl);
+    await cacheRecovery({ document: { ...document, revision: 0, title: "Unsent" }, blobs: { notes: new Blob([text], { type: "text/plain" }) } });
+  }, { document, text: bytes.toString() });
+  await page.reload();
+  const asNew = page.getByRole("button", { name: "Recover as new document" });
+  const files = async () => (await (await request.get("/api/files", { headers })).json()).length;
+  const titles = async () => (await (await request.get("/api/documents", { headers })).json()).documents.map((item: WriterDocument) => item.title).sort();
+  let attempts = 0;
+  await page.route("**/api/documents/*", async route => {
+    if (route.request().method() !== "PUT" || attempts >= 4) return route.continue();
+    if (++attempts < 4) return route.fulfill({ status: 503, json: { error: "storageFailed" } });
+    // 네 번째는 서버에 저장됐지만 응답이 오지 않았다.
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await asNew.click();
+    await expect.poll(() => attempts).toBe(attempt);
+    await expect(asNew).toBeEnabled();
+    expect(await files()).toBe(2);
+  }
+  expect(await titles()).toEqual(["Unsent", "With notes"]);
+  await asNew.click();
+  await expect(page.locator(".recovery-notice")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Unsent");
+  expect(await titles()).toEqual(["Unsent", "With notes"]);
+  expect(await files()).toBe(2);
+});

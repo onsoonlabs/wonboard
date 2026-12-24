@@ -61,3 +61,34 @@ test("retrying a failed Sites duplicate does not pile up attachments in the libr
   await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Original copy");
   expect(await files()).toHaveLength(2);
 });
+
+test("retrying a Sites duplicate whose response was lost opens the copy that was already saved", async ({ page, request }) => {
+  const headers = { "X-Wonboard-Test-User": "owner-fixture", Origin: "http://127.0.0.1:5174" };
+  const { document } = newDraft("en");
+  document.title = "Original";
+  document.content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Body" }] }] };
+  expect((await request.put(`/api/documents/${document.documentId}`, { headers, data: document })).status()).toBe(200);
+  const titles = async () => (await (await request.get("/api/documents", { headers })).json()).documents
+    .map((item: { title: string }) => item.title).sort();
+  let lost = 0;
+  await page.route("**/api/documents/*", async route => {
+    if (route.request().method() !== "PUT" || lost) return route.continue();
+    lost++;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.goto("/");
+  const duplicate = page.getByRole("button", { name: "Duplicate post" }), title = page.getByRole("textbox", { name: "Add title" });
+  await duplicate.click();
+  await expect(page.getByRole("status").filter({ hasText: "Could not duplicate" })).toBeVisible();
+  expect(await titles()).toEqual(["Original", "Original copy"]);
+  await duplicate.click();
+  await expect(title).toHaveValue("Original copy");
+  expect(await titles()).toEqual(["Original", "Original copy"]);
+  await expect(page.locator('.document-list[aria-label="My writing"] > button')).toHaveCount(2);
+  // 성공한 뒤 원본을 다시 복제하면 새 사본이 생긴다.
+  await page.locator('.document-list[aria-label="My writing"] > button').filter({ hasNotText: "Original copy" }).click();
+  await expect(title).toHaveValue("Original");
+  await duplicate.click();
+  await expect.poll(titles).toEqual(["Original", "Original copy", "Original copy"]);
+});

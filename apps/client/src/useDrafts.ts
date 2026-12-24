@@ -8,7 +8,7 @@ import {
   type ContentNode,
 } from "@wonboard/document";
 import { cacheRecovery, listRecovery, discardRecovery, recoveryMode, type RecoveryCopy } from "./recoveryCache";
-import { trashExpired, latestActiveDraft, recoveredDraft } from "./trash";
+import { trashExpired, latestActiveDraft, recoveredDraft, newIds, type NewIds } from "./trash";
 import { duplicateDraft } from "./duplicateDraft";
 import { StorageConflict, newestDraftFirst } from "./storage";
 import { openDraftRepository, type DraftRepository, type StorageMode } from "./draftRepository";
@@ -31,6 +31,27 @@ export const selectionAccess = (
       : { readOnly: false, error: "" };
 
 /** initialDocumentId: open this document first instead of the newest one (the extension's wide tab). */
+/**
+ * 새 글을 저장한다. 앞선 시도가 저장됐는데 응답만 오지 않았으면 그 글을 쓴다.
+ * 같은 ID의 글이 다른 내용이면 덮어쓰지 않고 새 ID로 저장한다.
+ */
+async function saveNew(repository: DraftRepository, ids: NewIds, make: () => Draft): Promise<Draft> {
+  const draft = make();
+  try { return await repository.save(draft, 0); }
+  catch (error) {
+    if (!(error instanceof StorageConflict)) throw error;
+    const stored = await repository.load({ ...draft, document: { ...draft.document, revision: 1 } }).catch(() => {
+      // 그사이 사본이 지워졌을 수 있다. 다음 시도가 같은 ID에 막히지 않게 한다.
+      ids.documentId = crypto.randomUUID();
+      throw error;
+    });
+    const written = ({ document }: Draft) =>
+      JSON.stringify([document.title, document.locale, document.content, document.media, document.files ?? {}, document.trashedAt]);
+    if (written(stored) === written(draft)) return stored;
+    ids.documentId = crypto.randomUUID();
+    return repository.save(make(), 0);
+  }
+}
 export function useDrafts(locale: Locale, storageMode: StorageMode = "local", initialDocumentId?: string) {
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -459,28 +480,38 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       load: item => overrides.has(item.document.documentId) ? Promise.resolve(item) : repository.load(item),
     });
   }
+  // 새 글로 되살리다 실패한 복구본의 ID. 다시 눌러도 첨부와 사본이 늘지 않는다. 복구본이 사라지면 함께 지운다.
+  const recovering = useRef(new Map<string, NewIds>());
   async function recoverCopy(copy: RecoveryCopy) {
     // A conflict belongs to the cached copy, so leave the current editor unfrozen.
     const recoveryError = (e: unknown) => setError(e instanceof Error ? e.message : "storageFailed");
     const saved = await withMutation(async () => {
       const repository = db.current!;
       const server = (await repository.list()).find(d => d.document.documentId === copy.documentId);
-      const candidate = recoveryMode(copy, server) === "new" ? recoveredDraft(copy.draft) : copy.draft;
+      const asNew = recoveryMode(copy, server) === "new";
+      if (asNew && !recovering.current.has(copy.token)) recovering.current.set(copy.token, newIds());
+      const ids = recovering.current.get(copy.token)!;
+      const candidate = asNew ? recoveredDraft(copy.draft, ids) : copy.draft;
       // The original is already cached. Selecting a dirty draft before the PUT would
       // cache it again and make the next activation retry a failed recovery.
       let snapshot: Draft;
       try { snapshot = withoutUnusedMedia(candidate); }
       catch (e) { select(candidate, true); throw e; }
-      const result = await repository.save(snapshot, snapshot.document.revision);
+      const result = asNew ? await saveNew(repository, ids, () => withoutUnusedMedia(recoveredDraft(copy.draft, ids)))
+        : await repository.save(snapshot, snapshot.document.revision);
       publishList(items => [result, ...items.filter(d => d.document.documentId !== result.document.documentId)]);
       select(result, true);
       return result;
-    }, recoveryError);
+    }, e => {
+      if (e instanceof Error && e.message === "missingFile") recovering.current.delete(copy.token);
+      recoveryError(e);
+    });
     return saved ? discardCopy(copy) : false;
   }
   async function discardCopy(copy: RecoveryCopy) {
     try {
       await discardRecovery(copy.documentId, copy.token);
+      recovering.current.delete(copy.token);
       setRecovery(items => items.filter(item => item.token !== copy.token));
       return true;
     } catch { setError("storageFailed"); return false; }
@@ -512,8 +543,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     } finally { operating.current = false; setMutating(false); }
   }
   const canDuplicate = !readOnly && !recovery.length && !mutating && !isComposing && status !== "saving";
-  // 복제가 실패할 때마다 첨부가 보관함에 새로 쌓이지 않게, 같은 원본은 처음 정한 첨부 ID를 다시 쓴다.
-  const duplicating = useRef({ sourceId: "", fileIds: new Map<string, string>() });
+  // 복제가 실패할 때마다 첨부와 사본이 새로 쌓이지 않게, 같은 원본은 처음 정한 ID를 다시 쓴다.
+  const duplicating = useRef({ sourceId: "", ids: newIds() });
   async function duplicate(onFailed: (message: string) => void) {
     if (!canDuplicate || !current.current || !db.current || frozen.current || running.current ||
         operating.current || composing.current) return null;
@@ -522,11 +553,12 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     return withMutation(async () => {
       const repository = db.current!, source = current.current!;
       if (duplicating.current.sourceId !== source.document.documentId)
-        duplicating.current = { sourceId: source.document.documentId, fileIds: new Map() };
-      const saved = await repository.save(duplicateDraft(source, locale, duplicating.current.fileIds), 0);
+        duplicating.current = { sourceId: source.document.documentId, ids: newIds() };
+      const { ids } = duplicating.current;
+      const saved = await saveNew(repository, ids, () => duplicateDraft(source, locale, ids));
       duplicating.current.sourceId = "";
       if (db.current !== repository) return null;
-      publishList(items => [saved, ...items]);
+      publishList(items => [saved, ...items.filter(d => d.document.documentId !== saved.document.documentId)]);
       select(saved, true, true);
       return saved;
     }, e => {

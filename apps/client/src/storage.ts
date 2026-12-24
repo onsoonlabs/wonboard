@@ -1,4 +1,4 @@
-import { withoutUnusedMedia, type Draft } from "@wonboard/document";
+import { serializeDocument, withoutUnusedMedia, type Draft } from "@wonboard/document";
 
 export class StorageConflict extends Error {
   constructor() {
@@ -132,6 +132,7 @@ export async function saveDraft(
     document: { ...draft.document, revision: expectedRevision + 1 },
     blobs: draft.blobs,
   };
+  serializeDocument(snapshot.document);
   // Prepare binary data before opening the transaction: awaiting inside it can
   // auto-close IndexedDB transactions. ArrayBuffers also avoid WebKit Blob writes.
   const stored = {

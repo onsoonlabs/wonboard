@@ -35,6 +35,7 @@ import { SelectionMenu } from "./SelectionMenu";
 import { EditMenu, type DesktopEditing, type EditMenuTarget } from "./EditMenu";
 import { BlockHandle } from "./BlockHandle";
 import { Outline } from "./Outline";
+import { documentSizeLimit } from "./documentSize";
 import { Find } from "./find";
 import { FindBar } from "./FindBar";
 import { countMissingImages, pastedImages } from "./pastedImages";
@@ -77,6 +78,8 @@ export interface WonboardEditorProps {
   onChange(content: ContentNode): void;
   onImages(files: File[], position: number, editor: EditorType, pastedCount?: number): Promise<void>;
   onMissingImages?(count: number): void;
+  /** 저장할 수 없을 만큼 커지는 변경을 거절했다. */
+  onLimit?(): void;
   onReady?(editor: EditorType): void;
   onCloseInspector?(): void;
   onCloseInsert?(): void;
@@ -319,6 +322,11 @@ export function WonboardEditor(props: WonboardEditorProps) {
       ...tableExtensions,
       Find,
       DocumentLimits,
+      Extension.create({
+        name: "wonboardDocumentSize",
+        addProseMirrorPlugins: () => [documentSizeLimit(
+          () => [latest.current.media, latest.current.files], () => latest.current.onLimit?.())],
+      }),
       Placeholder.configure({
         placeholder: () => translator(latest.current.locale)("placeholder"),
       }),

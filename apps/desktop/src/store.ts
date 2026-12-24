@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync, writeFileSync, statSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { validateDocument, validateDocumentEnvelope, newDraft, type WriterDocument, type LibraryFile, type FileChange } from "@wonboard/document";
+import { serializeDocument, validateDocument, validateDocumentEnvelope, newDraft, type WriterDocument, type LibraryFile, type FileChange } from "@wonboard/document";
 import type { StoredDraft } from "./bridge";
 
 export function openDesktopStore(directory: string) {
@@ -122,7 +122,7 @@ export function openDesktopStore(directory: string) {
       validateDocument(input?.document);
       if (!Number.isSafeInteger(revision) || revision < 0 || revision !== input.document.revision)
         throw new Error("invalidDocument");
-      const document = { ...input.document, revision: revision + 1 };
+      const document = { ...input.document, revision: revision + 1 }, body = serializeDocument(document);
       // Immutable content-addressed photos are written before committing metadata.
       // A failed save may leave an orphan, but never a document pointing at a partial photo.
       for (const media of [...Object.values(document.media), ...Object.values(document.files ?? {})]) {
@@ -148,7 +148,7 @@ export function openDesktopStore(directory: string) {
         const previous = db.prepare("SELECT revision FROM documents WHERE id = ?").get(document.documentId);
         if ((previous?.revision ?? 0) !== revision) throw new Error("storageConflict");
         db.prepare("INSERT INTO documents VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, body=excluded.body")
-          .run(document.documentId, document.revision, JSON.stringify(document));
+          .run(document.documentId, document.revision, body);
         db.exec("COMMIT");
       } catch (error) { db.exec("ROLLBACK"); throw error; }
       return { document, blobs: {} };

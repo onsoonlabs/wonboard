@@ -1652,3 +1652,31 @@ for(const word of ['갈축','타건'])test(`community term ${word} registration 
   await manager.getByRole('button',{name:`Remove ${word}`,exact:true}).click();
   await expect(dialog).not.toContainText('Spelling review complete.');
 });
+
+test("the review buttons describe the current expression and what Change will do", async ({ page }) => {
+  await page.goto("/");
+  const body = page.getByRole("textbox", { name: "Document body" });
+  await body.fill("I recieve mail. You recieve mail.");
+  await page.getByRole("button", { name: "Check spelling", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Check spelling" });
+  await analyzed(dialog);
+  const skip = dialog.getByRole("button", { name: "Skip once", exact: true });
+  const change = dialog.getByRole("button", { name: "Change", exact: true });
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveAccessibleDescription(/^1 of 2\. Spelling suggestion: “recieve”\. Replace with “receive”\. Context: I recieve mail\./);
+  await dialog.getByLabel("Replace with").fill("get");
+  await expect(change).toHaveAccessibleDescription(/Replace with “get”\./);
+  await skip.press("Enter");
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveAccessibleDescription(/^2 of 2\. .*Replace with “receive”\./);
+  // 사전 입력 중에는 초점을 옮기지 않는 대신 새 결과를 따로 알린다.
+  const live = dialog.locator("[aria-live=polite]");
+  await expect(live).toBeEmpty();
+  await dialog.locator("summary").first().click();
+  const base = dialog.getByLabel("Base word to add").last();
+  await base.fill("wonboardword");
+  await page.evaluate(() => window.dispatchEvent(new Event("wonboard.spelling.personal.v1")));
+  await analyzed(dialog);
+  await expect(base).toBeFocused();
+  await expect(live).toHaveText(/^2 of 2\. .*“recieve”/);
+});

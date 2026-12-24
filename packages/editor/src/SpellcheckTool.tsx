@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
@@ -39,6 +39,8 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
+  // 사전 입력 칸에 초점을 둔 채 결과가 바뀌면 단추 설명이 읽히지 않으므로 따로 알린다.
+  const [announced, setAnnounced] = useState("");
   const current = results.slice(index).find(item => !ignored.includes(item.original) && !skipped.current.some(skip => skip.from === item.from && skip.to === item.to && skip.original === item.original));
   const skipButton = useRef<HTMLButtonElement>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
@@ -99,7 +101,9 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
   useEffect(() => {
     // A late Worker response must not move focus out of a dictionary input
     // while the author is typing or composing a word.
-    if (!busy && !saving && current && !document.activeElement?.closest("[data-dictionary]")) skipButton.current?.focus();
+    const ready = !busy && !saving && current, typing = !!document.activeElement?.closest("[data-dictionary]");
+    setAnnounced(ready && typing ? describe(current) : "");
+    if (ready && !typing) skipButton.current?.focus();
   }, [busy, saving, current]);
   const next = () => { if (current) { skipped.current.push(current); setIndex(results.indexOf(current) + 1); } };
   const replace = (text: string) => {
@@ -124,6 +128,17 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
     catch { if (!signal.aborted) { request.current++; setBusy(false); setError(message); } }
     finally { savingRef.current = false; if (!signal.aborted) setSaving(false); }
   };
+  /** 화면을 보지 않고도 Enter와 Shift+Enter가 무엇을 하는지 알 수 있게 하는 설명. */
+  const describe = (item: Finding, text = item.suggestions[0] ?? item.original) => {
+    const doc = snapshot.current, place = results.indexOf(item) + 1, total = results.length;
+    const context = doc.textBetween(Math.max(0, item.from - 35), Math.min(doc.content.size, item.to + 35), " ");
+    const change = text === item.original
+      ? (item.suggestions.length ? (ko ? "바꿀 표현이 원문과 같습니다." : "The replacement matches the original.") : (ko ? "추천 없음." : "No suggestion."))
+      : text === "" ? (ko ? "바꾸면 이 표현을 삭제합니다." : "Change deletes this expression.")
+      : (ko ? `바꿀 표현: “${text}”.` : `Replace with “${text}”.`);
+    return ko ? `${total}개 중 ${place}번째. ${kindLabel(item, ko)}: “${item.original}”. ${change} 문맥: ${context}`
+      : `${place} of ${total}. ${kindLabel(item, ko)}: “${item.original}”. ${change} Context: ${context}`;
+  };
   // 이 창을 품은 선택 영역 설정 패널은 바깥을 누르면 닫힌다. 창 안 누름이 거기까지 가면 창도 함께 사라진다.
   return <dialog ref={dialog} className="spelling-dialog" aria-label={ko ? "맞춤법 검사" : "Check spelling"} onCancel={close}
     onPointerDown={event => event.stopPropagation()}
@@ -145,14 +160,15 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
     {error && <p role="alert">{error}</p>}
     {stale && <p role="alert">{ko ? "본문이 변경되었거나 입력 중입니다. 다시 검사하세요." : "Document changed or input is composing. Check again."}</p>}
     {stale && !error && <button type="button" onClick={() => check()}>{ko ? "다시 검사" : "Check again"}</button>}
+    <p className="visually-hidden" aria-live="polite">{announced}</p>
     {error ? null : busy ? <p role="status">{ko ? "검사 중…" : "Checking…"}</p> : current ? <section>
-      <p>{current.reviewKind === "community" ? (ko ? "인터넷 표현 검토" : "Community expression review") : current.type === "unknown" ? (ko ? "사전에 없는 표현" : "Unrecognized expression") : current.type === "spacing" ? (ko ? "띄어쓰기 제안" : "Spacing suggestion") : current.type === "grammar" ? (ko ? "문법 제안" : "Grammar suggestion") : (ko ? "철자 제안" : "Spelling suggestion")}: <strong>{current.original}</strong></p>
+      <p>{kindLabel(current, ko)}: <strong>{current.original}</strong></p>
       {current.type !== "unknown" && <p className="spelling-reason">{ko ? "검토 이유: " : "Review reason: "}{reviewReason(current, ko)}</p>}
       {current.ambiguous && <p>{ko ? "문맥에 따라 원문도 맞을 수 있습니다." : "The original may be correct in context."}</p>}
       {current.analysisLimit !== undefined && <p>{ko ? `공백 없이 ${current.analysisLimit}자를 넘는 구간은 현재 분석 범위를 초과합니다. 오류 판정이 아닙니다.` : `An unbroken span over ${current.analysisLimit} characters exceeds the current analysis limit. This is not an error verdict.`}</p>}
       <p className="spelling-context">{snapshot.current.textBetween(Math.max(0, current.from - 35), current.from, " ")}<mark>{current.original}</mark>{snapshot.current.textBetween(current.to, Math.min(snapshot.current.content.size, current.to + 35), " ")}</p>
       <SpellingReplacement key={`${current.from}:${current.original}`} word={current.original} suggestions={current.suggestions}
-        ko={ko} community={current.reviewKind === "community"} disabled={stale || saving || !!error} replace={replace}
+        describe={text => describe(current, text)} ko={ko} community={current.reviewKind === "community"} disabled={stale || saving || !!error} replace={replace}
         skipButton={skipButton} changeButton={changeButton} next={next} ignore={() => setIgnored(value => [...value, current.original])} />
       {(current.type === "unknown" || current.type === "spelling") && <DictionaryEntry key={`dictionary:${current.from}:${current.original}`} initial={current.type === "unknown" ? current.base ?? current.original : current.original} ko={ko} disabled={stale || busy || saving || !!error} personal={personal} add={word => save("add", word)} />}
     </section> : stale ? null : <p role="status" className="spelling-complete">{ko ? "철자 검사를 마쳤습니다. 추가 제안이 없더라도 띄어쓰기와 문맥은 직접 확인해 주세요." : "Spelling review complete. Even with no further suggestions, please review spacing and context yourself."}</p>}
@@ -169,11 +185,12 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
   </dialog>;
 }
 
-function SpellingReplacement({ word, suggestions, ko, community, disabled, replace, skipButton, changeButton, next, ignore }: {
-  word: string; suggestions: string[]; ko: boolean; community: boolean; disabled: boolean; replace(text: string): void;
+function SpellingReplacement({ word, suggestions, describe, ko, community, disabled, replace, skipButton, changeButton, next, ignore }: {
+  word: string; suggestions: string[]; describe(text: string): string; ko: boolean; community: boolean; disabled: boolean; replace(text: string): void;
   skipButton: React.RefObject<HTMLButtonElement | null>; changeButton: React.RefObject<HTMLButtonElement | null>; next(): void; ignore(): void;
 }) {
   const [text, setText] = useState(suggestions[0] ?? word);
+  const description = useId();
   return <form className="spelling-replacement" onSubmit={event => {
     event.preventDefault();
   }}>
@@ -187,9 +204,10 @@ function SpellingReplacement({ word, suggestions, ko, community, disabled, repla
     <label>{ko ? "바꿀 표현" : "Replace with"}
       <input value={text} maxLength={200} disabled={disabled} onChange={event => setText(event.target.value)} />
     </label>
+    <span id={description} hidden>{describe(text)}</span>
     <div className="spelling-actions">
-      <button ref={changeButton} type="button" onClick={() => replace(text)} disabled={disabled || word.length > 200 || (!text.trim() && !(text === "" && suggestions.includes(""))) || text === word} aria-keyshortcuts="Shift+Enter">{ko ? "바꾸기" : "Change"}<kbd aria-hidden="true">Shift + Enter</kbd></button>
-      <button ref={skipButton} className="spelling-secondary" type="button" disabled={disabled} onClick={next} aria-keyshortcuts="Enter">{ko ? "이번만 건너뛰기" : "Skip once"}<kbd aria-hidden="true">Enter</kbd></button>
+      <button ref={changeButton} aria-describedby={description} type="button" onClick={() => replace(text)} disabled={disabled || word.length > 200 || (!text.trim() && !(text === "" && suggestions.includes(""))) || text === word} aria-keyshortcuts="Shift+Enter">{ko ? "바꾸기" : "Change"}<kbd aria-hidden="true">Shift + Enter</kbd></button>
+      <button ref={skipButton} aria-describedby={description} className="spelling-secondary" type="button" disabled={disabled} onClick={next} aria-keyshortcuts="Enter">{ko ? "이번만 건너뛰기" : "Skip once"}<kbd aria-hidden="true">Enter</kbd></button>
       <button className="spelling-secondary" type="button" disabled={disabled} onClick={ignore} title={ko ? "이번 검사에서 같은 표현이 다시 나와도 모두 건너뜁니다. 사용자 사전에는 추가하지 않습니다." : "Skip every remaining occurrence of this expression in this check. Does not add it to your dictionary."}>{ko ? "같은 표현 모두 건너뛰기" : "Skip all occurrences"}</button>
     </div>
   </form>;
@@ -201,6 +219,14 @@ function DictionaryEntry({ initial, ko, disabled, personal, add }: { initial: st
   const duplicate = personal.some(item => personalWordKey(item) === personalWordKey(word));
   return <div className="spelling-replacement" data-dictionary><label>{ko ? "등록할 기본 단어" : "Base word to add"}<input maxLength={64} value={word} disabled={disabled} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onChange={e => setWord(e.target.value)} /></label>
     <button type="button" disabled={disabled || duplicate || !validPersonalWord(word)} onClick={() => { if (!composing.current) add(word); }}>{ko ? "사용자 사전에 추가" : "Add to dictionary"}</button>{duplicate && <small role="status">{ko ? "이미 등록된 표현입니다." : "Already in your dictionary."}</small>}</div>;
+}
+
+function kindLabel(finding: Finding, ko: boolean) {
+  if (finding.reviewKind === "community") return ko ? "인터넷 표현 검토" : "Community expression review";
+  if (finding.type === "unknown") return ko ? "사전에 없는 표현" : "Unrecognized expression";
+  if (finding.type === "spacing") return ko ? "띄어쓰기 제안" : "Spacing suggestion";
+  if (finding.type === "grammar") return ko ? "문법 제안" : "Grammar suggestion";
+  return ko ? "철자 제안" : "Spelling suggestion";
 }
 
 function reviewReason(finding: Finding, ko: boolean) {

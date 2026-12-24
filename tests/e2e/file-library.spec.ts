@@ -2,6 +2,13 @@ import { test, expect } from "./fixtures";
 import { libraryRoundTrip } from "../helpers/library-backup";
 
 test("library backup keeps unattached files, leaves trash out and restores them as new files", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const getAll = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.transaction.db.name === "wonboard-files-v1" && this.name === "files") throw new Error("Unexpected files.getAll()");
+      return getAll.apply(this, args);
+    };
+  });
   await libraryRoundTrip(page, testInfo, "local", () => page.goto("/").then(() => page.evaluate(() => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("wonboard-files-v1");
     request.onerror = () => reject(request.error);
@@ -12,6 +19,35 @@ test("library backup keeps unattached files, leaves trash out and restores them 
       transaction.onerror = () => reject(transaction.error);
     };
   }))));
+});
+
+test("file library saves a 32px image together with a text file", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.getByRole("tab", { name: "Attachments 0", exact: true }).click();
+  await page.locator(".attachments-panel").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  await panel.locator('input[type="file"][multiple]').setInputFiles([
+    { name: "small.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") },
+    { name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one") },
+  ]);
+  await panel.getByRole("checkbox", { name: "small.png", exact: true }).check();
+  await panel.getByRole("checkbox", { name: "one.txt", exact: true }).check();
+  await panel.getByRole("button", { name: "Insert selected files" }).click();
+  const body = page.getByRole("textbox", { name: "Document body" });
+  const checkFiles = async () => {
+    await expect(body.locator("img")).toHaveJSProperty("naturalWidth", 32);
+    await expect(body.getByRole("link", { name: "one.txt", exact: true })).toBeVisible();
+  };
+  await checkFiles();
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  await page.reload();
+  await checkFiles();
 });
 
 for (const width of [390, 1440]) for (const locale of ["ko", "en"] as const) {
@@ -137,4 +173,23 @@ test("a file dropped while the file library is open appears in its list right aw
     target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
   });
   await expect(panel.getByText("dropped-into-library.txt")).toBeVisible();
+});
+
+test("library search matches NFC and NFD and keeps download names", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".writing-library").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  const names = ["사진.txt".normalize("NFD"), "café.txt"];
+  await panel.locator('input[type="file"][multiple]').setInputFiles(names.map(name => ({
+    name, mimeType: "text/plain", buffer: Buffer.from("text"),
+  })));
+  const files = panel.locator(".file-library-name");
+  await expect(files).toHaveCount(2);
+  for (const [query, name] of [["사진", names[0]], ["café".normalize("NFD"), names[1]]]) {
+    await panel.getByRole("searchbox").fill(query);
+    await expect(files).toHaveText([name]);
+    const download = page.waitForEvent("download");
+    await panel.getByRole("button", { name: "Download file", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe(name);
+  }
 });

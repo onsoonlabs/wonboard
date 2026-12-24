@@ -109,7 +109,21 @@ export async function openBrowserFileLibrary(name = "wonboard-files-v1"): Promis
     });
   }
   return {
-    async list() { return (await read<StoredFile[]>(store => store.getAll())).map(row => row.file); },
+    list() {
+      return new Promise<LibraryFile[]>((resolve, reject) => {
+        const files: LibraryFile[] = [];
+        const tx = db.transaction("files"), request = tx.objectStore("files").openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          files.push((cursor.value as StoredFile).file);
+          cursor.continue();
+        };
+        request.onerror = () => reject(request.error);
+        tx.onabort = () => reject(tx.error ?? new Error("storageFailed"));
+        tx.oncomplete = () => resolve(files);
+      });
+    },
     async load(id) {
       const row = await read<StoredFile | undefined>(store => store.get(id));
       if (!row || fileExpired(row.file)) throw new Error("missingFile");

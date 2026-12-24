@@ -22,6 +22,7 @@ import { translator, en, type MessageKey } from "@wonboard/locales";
 import { useDrafts } from "./useDrafts";
 import {
   importImages,
+  createMediaNode,
   insertImagesWhenAccepted,
   verifyDecodedImage,
 } from "./media";
@@ -191,7 +192,7 @@ export default function App({
           bytes: [...Object.values(media), ...Object.values(files)].filter(value => value.id !== file.id).reduce((sum, value) => sum + value.size, 0),
         });
         media[file.id] = { ...image.media, id: file.id };
-        content.push({ type: "media", attrs: { mediaId: file.id, width: Math.min(600, image.media.width), align: "left", alt: "", caption: "" } }, { type: "paragraph" });
+        content.push(createMediaNode(media[file.id]), { type: "paragraph" });
       } else {
         files[file.id] = { id: file.id, originalName: file.originalName, mime: file.mime, size: file.size, sha256: file.sha256 };
         content.push({ type: "fileRef", attrs: { fileId: file.id, label: file.filename } }, { type: "text", text: " " });

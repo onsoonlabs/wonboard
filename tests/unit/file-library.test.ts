@@ -5,6 +5,16 @@ import { newDraft, limits, type LibraryFile } from "@wonboard/document";
 import { openStorage, saveDraft, loadDrafts, removeDraft } from "../../apps/client/src/storage";
 
 describe("independent browser file library", () => {
+  it("lists metadata in key order without reading all originals at once", async () => {
+    const library = await openBrowserFileLibrary(crypto.randomUUID());
+    const getAll = vi.spyOn(IDBObjectStore.prototype, "getAll");
+    try {
+      const files = [];
+      for (const name of ["a.txt", "b.txt", "c.txt"]) files.push(await library.upload(new File([name], name)));
+      expect(await library.list()).toEqual(files.sort((a, b) => indexedDB.cmp(a.id, b.id)));
+      expect(getAll).not.toHaveBeenCalled();
+    } finally { getAll.mockRestore(); library.close(); }
+  });
   it("rejects oversized selections from metadata and counts existing attachment IDs once", () => {
     const document = newDraft().document;
     const file = (id: string, size: number): LibraryFile => ({ id, size, mime: "text/plain", originalName: `${id}.txt`, filename: `${id}.txt`, sha256: "a".repeat(64), revision: 1, createdAt: document.updatedAt });

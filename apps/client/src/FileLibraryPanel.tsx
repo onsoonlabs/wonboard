@@ -4,6 +4,14 @@ import { exportLibraryBackup, matchesQuery, restoreLibraryBackup, type Locale, t
 import { download } from "./pcSave";
 import { fileExpired, type FileLibrary, type LibraryFile, type FileShare, type DistributedPhoto, type SharedWriting, type StorageUsage } from "./fileLibrary";
 
+/** 서버가 마지막으로 확인한 상태에 만료 시각을 더해 지금 열리는 주소인지 본다. 시각은 서버 기준이다. */
+function shareStatus(share: { active: boolean; expiresAt: string | null }, now: number): MessageKey {
+  if (!share.active) return "shareInactive";
+  if (share.expiresAt === null) return "shareActive";
+  if (!Number.isFinite(now)) return "loading";
+  return now < Date.parse(share.expiresAt) ? "shareActive" : "shareInactive";
+}
+
 export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, beforeWritingUpdate, embeddedTrash = false, onTrash, canUpdateWriting = true, changes = 0 }: {
   library: FileLibrary; locale: Locale; picking: boolean;
   // 창 밖(편집 화면)에서 보관함에 파일을 올릴 때마다 늘어난다. 바뀌면 열린 목록을 새로 고친다.
@@ -139,7 +147,7 @@ export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, 
       {failed.length ? <div role="status">{failed.map(file => file.name).join(", ")} <button disabled={busy} onClick={() => void upload(failed)}>{t("fileRetry")}</button></div> : null}
       {loading ? <p role="status">{t("loading")}</p> : distributed ? <ul className="file-library-list">{shares.filter(share => matchesQuery(share.filename ?? share.fileId, query, locale)).map(share => <li key={share.id}>
         <strong className="file-library-name">{share.filename ?? share.fileId}</strong>
-        <span>{t(share.active ? "shareActive" : "shareInactive")}</span>
+        <span>{t(shareStatus(share, now))}</span>
         <input aria-label={share.filename ?? share.fileId} readOnly value={new URL(share.url, location.origin).href} onFocus={event => event.target.select()} />
         <button disabled={busy || share.revoked} onClick={() => void run(async () => { await library.sharing!.change(share, "extend", expiry ? new Date(expiry).toISOString() : null); })}>{t("shareExtend")}</button>
         <button disabled={busy || share.revoked} onClick={() => void run(async () => { await library.sharing!.change(share, "revoke", null); })}>{t("shareRevoke")}</button>
@@ -177,7 +185,7 @@ export function FileLibraryPanel({ library, locale, picking, onInsert, onClose, 
       </li>)}</ul> : null}
       {distributed ? <section aria-label={t("sharedWriting")}><h3>{t("sharedWriting")}</h3><ul className="file-library-list">
         {writings.filter(writing => matchesQuery(writing.title, query, locale)).map(writing => <li key={writing.id}>
-          <strong className="file-library-name">{writing.title || t("untitled")}</strong><span>{t(writing.active ? "shareActive" : "shareInactive")}</span>
+          <strong className="file-library-name">{writing.title || t("untitled")}</strong><span>{t(shareStatus(writing, now))}</span>
           <input aria-label={t("sharedWritingUrl")} readOnly value={new URL(writing.url, location.origin).href} onFocus={event => event.target.select()} />
           <a href={`/api/snapshots/${writing.id}/preview/`} target="_blank" rel="noopener noreferrer">{t("previewSnapshot")}</a>
           <button disabled={busy || !canUpdateWriting} onClick={() => { if (window.confirm(t("snapshotUpdateNotice"))) void run(async () => {

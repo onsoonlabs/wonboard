@@ -159,6 +159,26 @@ test("small viewport has no horizontal overflow and inspector can be closed", as
   await expect(page.getByRole("status").last()).toHaveText("Saved locally");
 });
 
+test("a long title keeps every line visible after reopening and when the width changes", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/");
+  const title = page.getByRole("textbox", { name: "Add title" });
+  const text = "여러 줄로 이어지는 아주 긴 제목을 다시 열어도 모든 줄이 보여야 합니다 ".repeat(4).trim();
+  const cut = () => title.evaluate(el => el.scrollHeight - el.clientHeight);
+  await title.fill(text);
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  const wide = (await title.boundingBox())!.height;
+  await page.reload();
+  await expect(title).toHaveValue(text);
+  await expect.poll(cut).toBeLessThanOrEqual(1);
+  expect((await title.boundingBox())!.height).toBeGreaterThan(60);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(async () => (await title.boundingBox())!.height).toBeGreaterThan(wide);
+  await expect.poll(cut).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect.poll(async () => (await title.boundingBox())!.height).toBe(wide);
+});
+
 test("full-screen preview is left from the same top-right corner it was opened from, or with Escape", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("textbox", { name: "Add title" }).fill("미리보기에서 나오기");

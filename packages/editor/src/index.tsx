@@ -257,6 +257,14 @@ function wordAt(doc: ProseMirrorNode, pos: number) {
   return start === end ? undefined : { text: text.slice(start, end), from: $pos.start() + start, to: $pos.start() + end };
 }
 
+/** 제목 칸을 내용 높이에 맞춘다. 재는 동안 본문이 짧아져 스크롤이 밀리지 않도록 자리를 되돌린다. */
+function fitTitle(el: HTMLTextAreaElement) {
+  const canvas = el.closest(".wb-canvas"), top = canvas?.scrollTop ?? 0;
+  el.style.height = "0px";
+  el.style.height = `${el.scrollHeight}px`;
+  if (canvas && canvas.scrollTop !== top) canvas.scrollTop = top;
+}
+
 export function WonboardEditor(props: WonboardEditorProps) {
   const latest = useRef(props);
   // 파일이 함께 오면 HTML은 붙이지 않는다. 그때는 이 글에 있던 사진의 표식도 빠진 것으로 센다.
@@ -502,11 +510,24 @@ export function WonboardEditor(props: WonboardEditorProps) {
   }, [editor, props.locale, props.documentLocale]);
   useEffect(() => {
     const el = title.current;
-    if (el) {
-      el.style.height = "0px";
-      el.style.height = `${el.scrollHeight}px`;
-    }
-  }, [props.title]);
+    if (el) fitTitle(el);
+  }, [editor, props.title, props.defaultFont]);
+  // 제목은 그대로여도 폭이 바뀌거나 글꼴이 늦게 도착하면 줄 수가 달라진다.
+  useEffect(() => {
+    const el = title.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // 높이만 바뀐 것은 우리가 맞춘 결과다. 다시 재면 끝나지 않는다.
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitTitle(el);
+    });
+    const refit = () => fitTitle(el);
+    observer.observe(el);
+    document.fonts.addEventListener("loadingdone", refit);
+    return () => { observer.disconnect(); document.fonts.removeEventListener("loadingdone", refit); };
+  }, [editor]);
   const slashText =
     editor && slash !== null
       ? slashQuery(editor.state.doc, slash, editor.state.selection.from)

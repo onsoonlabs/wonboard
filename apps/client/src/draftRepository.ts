@@ -1,4 +1,4 @@
-import { withoutUnusedMedia, validateDocument, sha256, type Draft } from "@wonboard/document";
+import { withoutUnusedMedia, validateDocument, sha256, type Draft, type WriterDocument } from "@wonboard/document";
 import { loadDrafts, loadDraft, newestDraftFirst, openStorage, saveDraft, removeDraft, StorageConflict } from "./storage";
 import { openDesktopRepository } from "./desktopRepository";
 import { unreadableDrafts, type UnreadableDraft } from "./unreadableDrafts";
@@ -109,13 +109,21 @@ export async function openDraftRepository(mode: StorageMode, onBlocked: () => vo
           if (draft.blobs[id]) snapshot.blobs[id] = draft.blobs[id];
         }
       }
+      let stored: WriterDocument | undefined;
       for (const file of Object.values(snapshot.document.files ?? {})) {
         const blob = snapshot.blobs[file.id];
         if (!blob || blob.size !== file.size) throw new Error("missingMedia");
         if (uploaded.get(file.id) === file.sha256) continue;
-        const saved = await (await sitesRequest(`/api/files/${file.id}?name=${encodeURIComponent(file.originalName)}`, {
+        const saved = await sitesRequest(`/api/files/${file.id}?name=${encodeURIComponent(file.originalName)}`, {
           method: "PUT", headers: { "Content-Type": file.mime }, body: blob,
-        })).json();
+        }).then(response => response.json()).catch(async error => {
+          // 보관함에서 지운 첨부는 다시 올릴 수 없지만, 저장된 글이 쓰고 있으면 서버에 그대로 남아 있다.
+          if (!(error instanceof StorageConflict) || revision < 1) throw error;
+          stored ??= await (await sitesRequest(`/api/documents/${snapshot.document.documentId}`)).json() as WriterDocument;
+          const kept = stored.files?.[file.id];
+          if (stored.revision !== revision || kept?.size !== file.size) throw error;
+          return kept;
+        });
         if (saved.sha256 !== file.sha256) throw new Error("missingMedia");
         uploaded.set(file.id, file.sha256);
       }

@@ -9,7 +9,7 @@ import type { StorageMode } from "./draftRepository";
 // 날짜 포맷터를 만드는 일은 글자 하나를 치는 일보다 훨씬 무겁다. 언어마다 한 번만 만들고,
 // 날짜나 언어가 바뀐 행만 다시 쓴다.
 const updatedFormats = new Map<Locale, Intl.DateTimeFormat>();
-const UpdatedAt = memo(function UpdatedAt({ value, locale }: { value: string; locale: Locale }) {
+export const UpdatedAt = memo(function UpdatedAt({ value, locale }: { value: string; locale: Locale }) {
   let format = updatedFormats.get(locale);
   if (!format) {
     format = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

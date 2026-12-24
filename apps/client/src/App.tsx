@@ -27,7 +27,7 @@ import {
   verifyDecodedImage,
 } from "./media";
 import { AttachmentsPanel } from "./AttachmentsPanel";
-import { WritingLibrary } from "./WritingLibrary";
+import { UpdatedAt, WritingLibrary } from "./WritingLibrary";
 import { initialLocale } from "./locale";
 import { PublicationPanel } from "./PublicationPanel";
 import { type StorageMode } from "./draftRepository";
@@ -291,8 +291,7 @@ export default function App({
   // 지원하지 않는 노드로 얼어붙은 초안은 exportBackup 이 얼어붙게 만든 그 검증에서
   // 다시 던져 파일이 아예 나올 수 없었다 — 사진이 든 초안에 온전한 회수 경로가 없었다.
   // 그래서 먼저 정식 백업을 시도하고, 검증이 막을 때만 검증 없는 원본 묶음으로 넘어간다.
-  async function recoveryBackup() {
-    const snapshot = writer.snapshot();
+  async function recoveryBackup(snapshot = writer.snapshot()) {
     if (!snapshot) return;
     setBusy(true);
     try {
@@ -693,9 +692,13 @@ export default function App({
         <button aria-label={t("close")} onClick={() => setLogoutHeld(false)}><Icon name="close" /></button></div>}
       {writer.recovery.map(copy => {
         const mode = recoveryMode(copy, writer.list.find(d => d.document.documentId === copy.documentId));
+        // 제목이 같은 사본이 여럿이면 남긴 시각과 본문 첫머리로 가린다.
+        const excerpt = plainText(copy.draft.document.content).replace(/\s+/g, " ").trim().slice(0, 40);
         return <div className="notice recovery-notice" role="status" key={copy.token}>
-          <span>{t(mode === "replace" ? "recoveryFound" : "recoveryOld")} {copy.draft.document.title || t("untitled")}</span>
+          <span>{t(mode === "replace" ? "recoveryFound" : "recoveryOld")} {copy.draft.document.title || t("untitled")}{" · "}
+            <UpdatedAt value={copy.cachedAt} locale={locale} />{excerpt && ` · ${excerpt}`}</span>
           <button disabled={busy} onClick={async () => { setBusy(true); try { await writer.recoverCopy(copy); } finally { setBusy(false); } }}>{t(mode === "replace" ? "recoverEdits" : "recoverAsNew")}</button>
+          <button disabled={busy} onClick={() => void recoveryBackup(copy.draft)}>{t("backup")}</button>
           <button disabled={busy} onClick={() => void writer.discardCopy(copy)}>{t("discardEdits")}</button>
         </div>;
       })}

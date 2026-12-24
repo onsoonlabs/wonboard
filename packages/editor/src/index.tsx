@@ -19,6 +19,7 @@ import {
   type ContentNode,
   type Locale,
   type Media,
+  type WriterDocument,
 } from "@wonboard/document";
 import { translator } from "@wonboard/locales";
 import { MediaContext, MediaNode } from "./MediaNode";
@@ -59,6 +60,8 @@ export type { DesktopEditing };
 export { Icon };
 export interface WonboardEditorProps {
   content: ContentNode;
+  /** 본문과 함께 저장할 글. 저장 한도를 셀 때 제목과 사진 정보를 본다. */
+  document?: WriterDocument;
   defaultFont?: FontId;
   title: string;
   autoFocusTitle?: boolean;
@@ -192,6 +195,18 @@ const dropsFileIntoCodeBlock = (transaction: Transaction) => {
     return drops;
   });
 };
+// 첨부에 붙은 서식이 있는지. 바뀌지 않은 노드의 답을 다시 써서 입력마다 문서를 비교하지 않는다.
+const markedFiles = new WeakMap<ProseMirrorNode, boolean>();
+const hasMarkedFile = (node: ProseMirrorNode): boolean => {
+  if (node.isLeaf) return node.type.name === "fileRef" && node.marks.length > 0;
+  let found = markedFiles.get(node);
+  if (found === undefined) {
+    found = false;
+    for (let index = 0; !found && index < node.childCount; index++) found = hasMarkedFile(node.child(index));
+    markedFiles.set(node, found);
+  }
+  return found;
+};
 export const DocumentLimits = Extension.create({
   name: "wonboardTextLimit",
   addProseMirrorPlugins() {
@@ -205,7 +220,7 @@ export const DocumentLimits = Extension.create({
       }),
       new Plugin({
         appendTransaction(transactions, previous, state) {
-          if (!transactions.some(tr => tr.docChanged)) return null;
+          if (!transactions.some(tr => tr.docChanged) || !hasMarkedFile(state.doc)) return null;
           // 마크만 바뀌면 위치 매핑은 비어 있다. 문서를 비교해 달라진 구간만 살핀다.
           const from = previous.doc.content.findDiffStart(state.doc.content);
           if (from === null) return null;
@@ -326,7 +341,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
       Extension.create({
         name: "wonboardDocumentSize",
         addProseMirrorPlugins: () => [documentSizeLimit(
-          () => [latest.current.media, latest.current.files], () => latest.current.onLimit?.())],
+          () => latest.current.document ?? { title: latest.current.title, media: latest.current.media, files: latest.current.files }, () => latest.current.onLimit?.())],
       }),
       Placeholder.configure({
         placeholder: () => translator(latest.current.locale)("placeholder"),

@@ -24,6 +24,7 @@ import {
   importImages,
   createMediaNode,
   insertImagesWhenAccepted,
+  requireRoom,
   verifyDecodedImage,
 } from "./media";
 import { AttachmentsPanel } from "./AttachmentsPanel";
@@ -212,6 +213,7 @@ export default function App({
     }
     if (writer.snapshot()?.document.documentId !== target.documentId || target.editor.isDestroyed || !target.editor.isEditable || writerState.current.readOnly || writerState.current.recovery.length) throw new Error("fileInsertChanged");
     validateDocument({ ...snapshot.document, files, media });
+    requireRoom({ ...snapshot.document, files, media }, content);
     if (!target.selection.restore()) throw new Error("fileInsertChanged");
     const accepted = insertAttachmentContent(target.editor, content);
     if (!accepted) throw new Error("imageInsertFailed");
@@ -399,6 +401,7 @@ export default function App({
         media[item.media.id] = item.media;
         blobs[item.media.id] = item.blob;
       }
+      requireRoom({ ...snapshot.document, media }, imported.map(item => createMediaNode(item.media)));
       if (
         !insertImagesWhenAccepted(instance, position, imported, () =>
           writer.update({ media }, blobs), command,
@@ -792,6 +795,7 @@ export default function App({
             key={`${draft.document.documentId}:${writer.selectionVersion}`}
             autoFocusTitle={writer.focusTitle}
             content={draft.document.content}
+            document={draft.document}
             defaultFont={draft.document.defaultFont}
             title={content}
             locale={locale}

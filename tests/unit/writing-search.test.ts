@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { newDraft, type ContentNode } from "@wonboard/document";
 import { searchDrafts } from "../../apps/client/src/writingSearch";
 
@@ -50,4 +50,21 @@ it("저장 전 같은 revision의 새 본문으로 검색 결과가 바뀐다", 
   draft.document.content = article("", { type: "text", text: "부산" }).document.content;
   expect(searchDrafts([draft], "서울", "ko")).toHaveLength(0);
   expect(searchDrafts([draft], "부산", "ko")[0].match).toBe("부산");
+});
+
+it("검색어가 그대로면 바뀌지 않은 글의 본문을 다시 찾지 않는다", () => {
+  const text = ("바람이 분다. ".repeat(20) + "여행 번호").normalize("NFD");
+  const list = Array.from({ length: 5 }, () => article("", { type: "text", text }));
+  const rows = searchDrafts(list, "여행", "ko");
+  const normalize = vi.spyOn(String.prototype, "normalize");
+  try {
+    list[0].document.title = "고친 제목";
+    expect(searchDrafts(list, "여행", "ko").map(row => row.match)).toEqual(rows.map(row => row.match));
+    // 제목 비교에만 쓴다: 글마다 제목과 검색어 한 번씩.
+    expect(normalize.mock.calls.length).toBe(list.length * 2);
+    expect(searchDrafts(list, "바람", "ko")[0].match).toBe("바람".normalize("NFD"));
+    expect(searchDrafts(list, "여행", "en")[0].match).toBe("여행".normalize("NFD"));
+    expect(searchDrafts(list, "없는말", "ko")).toEqual([]);
+    expect(searchDrafts(list, "없는말", "ko")).toEqual([]);
+  } finally { normalize.mockRestore(); }
 });

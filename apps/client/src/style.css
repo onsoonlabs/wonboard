@@ -878,7 +878,8 @@ button:not(.icon-button):hover:enabled {
 .trash-row > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .trash-row button { max-width: 100%; white-space: normal; padding: 6px 8px; }
 .trash-row > span:not(.document-excerpt) { font-size: 12px; }
-.document-row-actions { display: flex; justify-content: end; margin-top: -5px; margin-bottom: 4px; padding: 0 8px 4px; background: #e9e9eb; border-radius: 0 0 7px 7px; }
+.document-row-tools { display: flex; justify-content: end; margin-top: -5px; margin-bottom: 4px; padding: 0 8px 4px; background: #e9e9eb; border-radius: 0 0 7px 7px; }
+.document-row-actions { display: flex; }
 .trash-dialog { overflow-wrap: anywhere; }
 .trash-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .trash-dialog-actions button { max-width: 100%; white-space: normal; }

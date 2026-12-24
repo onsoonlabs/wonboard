@@ -7,6 +7,7 @@ const paths: Record<string, ReactNode> = {
   "clear-format": <path d="m14 3 7 7-10 10H7l-5-5L14 3Zm-8 8 7 7M11 20h10" />,
   attachments: <path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2m-7 13 9-9" />,
   trash: <path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" />,
+  duplicate: <path d="M8 8h13v13H8zM16 8V3H3v13h5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   back: <path d="m14 7-5 5 5 5" />,
   close: <path d="m7 7 10 10M17 7 7 17" />,

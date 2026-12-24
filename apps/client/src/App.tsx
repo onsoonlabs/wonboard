@@ -128,6 +128,7 @@ export default function App({
   const [trashUndo, setTrashUndo] = useState<Draft | null>(null);
   const [trashFailures, setTrashFailures] = useState<number | null>(null);
   const importing = useRef(false);
+  const [missingImages, setMissingImages] = useState(0);
   const [notice, setNotice] = useState("");
   const [storedFiles, setStoredFiles] = useState<number | null>(null);
   const [libraryChanges, setLibraryChanges] = useState(0);
@@ -138,6 +139,7 @@ export default function App({
   const urlCache = useRef(new Map<string, { blob: Blob; url: string }>());
   const restoreInput = useRef<HTMLInputElement>(null);
   const draft = writer.draft;
+  useEffect(() => setMissingImages(0), [draft?.document.documentId, writer.selectionVersion]);
   useEffect(() => {
     let active = true, opened: FileLibrary | undefined;
     void (storageMode === "sites" ? Promise.resolve(openSitesFileLibrary()) : storageMode === "desktop" ? Promise.resolve(openDesktopFileLibrary()) : openBrowserFileLibrary()).then(value => {
@@ -340,6 +342,7 @@ export default function App({
     incoming: File[],
     position: number,
     instance: EditorHandle,
+    pastedCount?: number,
   ) {
     // 끌어 놓거나 붙여 넣은 것 중 PNG·JPEG 사진만 글에 넣고, 나머지 파일은 파일 보관함에 올린다.
     // 형식 표시(File.type)는 비어 있을 수 있어 파일 앞 바이트로 가린다. 사진 검사는 importImages가 한다.
@@ -347,8 +350,11 @@ export default function App({
     const files = photo ? incoming.filter((_, index) => photo[index]) : incoming;
     const others = photo ? incoming.filter((_, index) => !photo[index]) : [];
     // 보관함에 못 올린 파일이 있으면 사진을 넣은 뒤에도 그 실패를 알린다.
-    const libraryFailure = others.length ? await storeInLibrary(others) : undefined;
-    if (!files.length) return;
+    const library = others.length ? await storeInLibrary(others) : undefined;
+    if (!files.length) {
+      if (library?.stored && pastedCount !== undefined) setMissingImages(pastedCount);
+      return;
+    }
     const snapshot = writer.snapshot();
     if (!snapshot || busy || importing.current) return;
     importing.current = true;
@@ -383,7 +389,8 @@ export default function App({
         )
       )
         throw new Error("imageInsertFailed");
-      if (libraryFailure) report(libraryFailure);
+      if (pastedCount !== undefined) setMissingImages(Math.max(0, pastedCount - imported.length));
+      if (library?.failure) report(library.failure);
       else setNotice("");
     } catch (e) {
       report(e);
@@ -400,7 +407,7 @@ export default function App({
       return false;
     }
   }
-  async function storeInLibrary(files: File[]): Promise<unknown> {
+  async function storeInLibrary(files: File[]) {
     if (!fileLibrary || busy || importing.current) return undefined;
     importing.current = true;
     setBusy(true);
@@ -415,7 +422,7 @@ export default function App({
       setBusy(false);
     }
     if (stored) { setStoredFiles(stored); setLibraryChanges((value) => value + 1); }
-    return failure;
+    return { stored, failure };
   }
   dropFiles.current = (files) => {
     if (editor && !writer.readOnly && !writer.recovery.length) void images(files, editor.state.selection.from, editor);
@@ -661,6 +668,10 @@ export default function App({
           ) : null}
         </div>
       ) : null}
+      {missingImages > 0 && <div className="notice" role="status">
+        {t(missingImages === 1 ? "missingImage" : "missingImages", { count: missingImages, button: t("image") })}
+        <button aria-label={t("close")} onClick={() => setMissingImages(0)}><Icon name="close" /></button>
+      </div>}
       {backupResult && <div className="notice" role="status">
         {t(backupResult.kind === "backup" ? "backupAllSaved" : "backupAllRestored", { count: backupResult.count })}
         {backupResult.failed > 0 && <> {t(backupResult.kind === "backup" ? "backupAllSkipped" : "backupAllRestoreFailed", { count: backupResult.failed })}</>}
@@ -770,6 +781,7 @@ export default function App({
             onTitleChange={(title) => writer.update({ title })}
             onChange={writer.content}
             onImages={images}
+            onMissingImages={setMissingImages}
             onReady={setEditor}
             onCloseInspector={() => setInspector(false)}
             onCloseInsert={() => setInsert(false)}

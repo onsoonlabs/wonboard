@@ -9,12 +9,12 @@ import {
 } from "@wonboard/document";
 
 export type ImportedImage = { media: Media; blob: Blob };
+type InsertionChain = {
+  deleteRange?(range: { from: number; to: number }): InsertionChain;
+  insertContentAt(position: number, content: ContentNode[]): { run(): boolean };
+};
 type ImageInsertionEditor = {
-  chain(): {
-    insertContentAt(position: number, content: ContentNode[]): {
-      run(): boolean;
-    };
-  };
+  chain(): InsertionChain;
   getJSON(): ContentNode;
 };
 
@@ -36,9 +36,10 @@ export function insertImagesWhenAccepted(
   position: number,
   imported: ImportedImage[],
   commit: () => void,
+  command?: { from: number; to: number },
 ): boolean {
-  editor
-    .chain()
+  const chain = editor.chain();
+  (command ? chain.deleteRange!(command) : chain)
     .insertContentAt(
       position,
       imported.flatMap((item) => [

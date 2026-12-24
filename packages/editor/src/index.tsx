@@ -75,7 +75,8 @@ export interface WonboardEditorProps {
   desktopEditing?: DesktopEditing;
   onTitleChange(title: string): void;
   onChange(content: ContentNode): void;
-  onImages(files: File[], position: number, editor: EditorType, pastedCount?: number): Promise<void>;
+  /** command는 사진을 넣을 때 함께 지울 `/사진` 글자다. 사진을 넣지 못하면 그대로 남긴다. */
+  onImages(files: File[], position: number, editor: EditorType, pastedCount?: number, command?: { from: number; to: number; text: string }): Promise<void>;
   onMissingImages?(count: number): void;
   onReady?(editor: EditorType): void;
   onCloseInspector?(): void;
@@ -447,9 +448,13 @@ export function WonboardEditor(props: WonboardEditorProps) {
       },
     },
   });
+  // 사진을 읽는 동안처럼 잠깐 잠그면 브라우저가 커서를 거둔다. 그사이 다른 곳을 고르지 않았으면 풀릴 때 돌려준다.
+  const focusedWhenLocked = useRef(false);
   useEffect(() => {
-    if (editor && editor.isEditable === Boolean(props.readOnly))
-      editor.setEditable(!props.readOnly, false);
+    if (!editor || editor.isEditable !== Boolean(props.readOnly)) return;
+    if (props.readOnly) focusedWhenLocked.current = editor.view.hasFocus();
+    editor.setEditable(!props.readOnly, false);
+    if (!props.readOnly && focusedWhenLocked.current && document.activeElement === document.body) editor.view.focus();
   }, [editor, props.readOnly]);
   useEffect(() => props.desktopEditing?.onHistory?.(action => {
     if (!editor || editor.isDestroyed || !editor.view.hasFocus()) return false;
@@ -693,12 +698,11 @@ export function WonboardEditor(props: WonboardEditorProps) {
             const typed = pendingSlash.current;
             pendingSlash.current = null;
             if (!files.length) return;
-            // 친 `/사진`이 그 자리에 그대로 있을 때만 지운다. 넣기에 실패하면 되돌려 놓는다.
-            const removable = typed && editor.state.doc.textBetween(typed.from, Math.min(typed.to, editor.state.doc.content.size)) === typed.text;
-            if (removable) editor.chain().focus().deleteRange(typed).run();
-            void props.onImages(files, editor.state.selection.from, editor).catch(() => {
-              if (removable) editor.chain().insertContentAt(typed.from, typed.text).run();
-            });
+            // 친 `/사진`이 그 자리에 그대로 있을 때만 사진으로 바꾼다.
+            const command = typed && editor.state.doc.textBetween(typed.from, Math.min(typed.to, editor.state.doc.content.size)) === typed.text
+              ? typed : undefined;
+            if (command) editor.view.focus();
+            void props.onImages(files, command?.from ?? editor.state.selection.from, editor, undefined, command);
           }}
         />
       </div>

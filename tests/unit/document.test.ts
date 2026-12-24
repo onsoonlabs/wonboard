@@ -17,7 +17,7 @@ import {
   type ContentNode,
 } from "@wonboard/document";
 import { en, ko, translator } from "@wonboard/locales";
-import { zipSync, strToU8 } from "../../packages/document/node_modules/fflate";
+import { Zip, ZipPassThrough, zipSync, strToU8 } from "../../packages/document/node_modules/fflate";
 
 const texts = [
   "한글",
@@ -312,6 +312,42 @@ describe("backup boundary", () => {
   });
   const zipBlob = (files: Record<string, Uint8Array>) =>
     new Blob([zipSync(files) as Uint8Array<ArrayBuffer>]);
+  it("rejects a one-bit title change in a stored document", async () => {
+    const draft = newDraft();
+    draft.document.title = "Backup title";
+    const bytes = Buffer.from(await (await exportBackup(draft)).arrayBuffer());
+    const start = bytes.indexOf(draft.document.title);
+    expect(start).toBeGreaterThan(0);
+    bytes[start] ^= 1;
+    await expect(importBackup(new Blob([bytes]))).rejects.toThrow("corruptBackup");
+  });
+  it("rejects a wrong central CRC for a deflated document", async () => {
+    const bytes = Buffer.from(zipSync({
+      "document.json": strToU8(JSON.stringify(newDraft().document)),
+    }, { level: 6 }));
+    const central = bytes.readUInt32LE(bytes.length - 6);
+    bytes[central + 16] ^= 1;
+    await expect(importBackup(new Blob([bytes]))).rejects.toThrow("corruptBackup");
+  });
+  it("opens a streamed backup with a data descriptor", async () => {
+    const document = newDraft().document;
+    const chunks: BlobPart[] = [];
+    const zip = new Zip((error, chunk) => {
+      if (error) throw error;
+      chunks.push(new Uint8Array(chunk));
+    });
+    const entry = new ZipPassThrough("document.json");
+    zip.add(entry);
+    entry.push(strToU8(JSON.stringify(document)), true);
+    zip.end();
+    expect((await importBackup(new Blob(chunks))).document).toEqual(document);
+  });
+  it("opens a backup with a ZIP comment", async () => {
+    const draft = newDraft();
+    const bytes = Buffer.from(await (await exportBackup(draft)).arrayBuffer());
+    bytes.writeUInt16LE(4, bytes.length - 2);
+    expect((await importBackup(new Blob([bytes, "note"]))).document).toEqual(draft.document);
+  });
   it.each(["../secret", "/document.json", "media/../../outside", "extra.json"])(
     "rejects unsafe or unexpected entry %s",
     async (path) => {

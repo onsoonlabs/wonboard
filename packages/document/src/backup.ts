@@ -1,4 +1,5 @@
 import { zip, unzip, strToU8, strFromU8, type Zippable } from "fflate";
+import { checksum } from "./storedZip";
 import {
   DocumentError,
   limits,
@@ -84,6 +85,35 @@ export async function exportRawBackup(draft: Draft): Promise<Blob> {
   return new Blob([data], { type: "application/zip" });
 }
 
+function verifyChecksums(bytes: Uint8Array, names: Set<string>, files: Record<string, Uint8Array>) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Match fflate's backwards EOCD search, including archives with a comment.
+  let end = bytes.length - 22;
+  while (view.getUint32(end, true) !== 0x06054b50) {
+    if (!end || bytes.length - end > 65558) throw new DocumentError("corruptBackup");
+    end--;
+  }
+  let offset = view.getUint32(end + 16, true);
+  if (end >= 20 && view.getUint32(end - 20, true) === 0x07064b50) {
+    const zip64 = view.getUint32(end - 12, true);
+    if (zip64 + 4 <= end && view.getUint32(zip64, true) === 0x06064b50) {
+      if (zip64 + 56 > end - 20) throw new DocumentError("corruptBackup");
+      offset = view.getUint32(zip64 + 48, true);
+      end = zip64;
+    }
+  }
+  // unzip calls filter in central directory order, even for asynchronous inflates.
+  for (const name of names) {
+    if (offset + 46 > end || view.getUint32(offset, true) !== 0x02014b50)
+      throw new DocumentError("corruptBackup");
+    const crc = view.getUint32(offset + 16, true);
+    offset += 46 + view.getUint16(offset + 28, true) +
+      view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
+    if (offset > end || !files[name] || checksum(files[name]) !== crc)
+      throw new DocumentError("corruptBackup");
+  }
+}
+
 export async function importBackup(blob: Blob): Promise<Draft> {
   if (blob.size > limits.archiveBytes || blob.size < 22)
     throw new DocumentError("archiveLimit");
@@ -122,6 +152,7 @@ export async function importBackup(blob: Blob): Promise<Draft> {
   if (invalid) throw new DocumentError("archiveLimit");
   if (!files["document.json"]) throw new DocumentError("corruptBackup");
   if (files["document.json"].byteLength > limits.documentBytes) throw new DocumentError("archiveLimit");
+  verifyChecksums(bytes, names, files);
   let document: WriterDocument;
   try {
     document = JSON.parse(strFromU8(files["document.json"]));

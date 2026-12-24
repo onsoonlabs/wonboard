@@ -7,7 +7,7 @@ import { DocumentError, limits } from "./index";
 const max32 = 0xffffffff;
 const header = (size: number) => new DataView(new ArrayBuffer(size));
 const fail = (): never => { throw new DocumentError("corruptBackup"); };
-function checksum(bytes: Uint8Array) {
+export function checksum(bytes: Uint8Array) {
   const entry = new ZipPassThrough("");
   entry.ondata = () => {};
   entry.push(bytes, true);

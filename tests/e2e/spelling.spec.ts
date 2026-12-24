@@ -63,6 +63,35 @@ for(const locale of ['ko','en'])test(`unbroken-token analysis limit is explained
   }
 });
 
+for (const width of [1440, 390]) test(`spelling review opened from selection settings stays open while it is used (${width}px)`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto("/");
+  if (width === 390) await page.getByRole("button", { name: "Close Settings", exact: true }).click();
+  const body = page.getByRole("textbox", { name: "Document body", exact: true });
+  await body.fill("We can built it.");
+  await page.getByRole("toolbar", { name: "Writing tools", exact: true }).getByRole("button", { name: "Selection settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Selection settings", exact: true });
+  const tool = settings.getByRole("button", { name: "Check spelling", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Check spelling" });
+  await tool.click();
+  await analyzed(dialog);
+  await dialog.getByRole("textbox", { name: "Replace with", exact: true }).click();
+  await dialog.getByRole("button", { name: "can build", exact: true }).click();
+  await dialog.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(dialog).toContainText("Spelling review complete.");
+  await expect(body).toHaveText("We can build it.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(body).toBeFocused();
+  // 창 밖을 누르면 설정 패널은 지금처럼 닫힌다. 좁은 화면에서는 패널이 본문을 덮는다.
+  if (width === 1440) {
+    await body.click();
+    await expect(settings).toHaveCount(0);
+  }
+  await body.press("ControlOrMeta+z");
+  await expect(body).toHaveText("We can built it.");
+});
+
 test('explicit deletion suggestions apply while an arbitrary blank replacement remains disabled',async({page})=>{
   await page.goto('/');
   const body=page.getByRole('textbox',{name:'Document body',exact:true});

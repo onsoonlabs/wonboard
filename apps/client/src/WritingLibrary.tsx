@@ -1,10 +1,23 @@
-import { Fragment, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@wonboard/editor";
 import type { Draft, Locale } from "@wonboard/document";
 import { excerpt, searchDrafts } from "./writingSearch";
 import { translator } from "@wonboard/locales";
 import { trashDaysRemaining, trashExpired } from "./trash";
 import type { StorageMode } from "./draftRepository";
+
+// 날짜 포맷터를 만드는 일은 글자 하나를 치는 일보다 훨씬 무겁다. 언어마다 한 번만 만들고,
+// 날짜나 언어가 바뀐 행만 다시 쓴다.
+const updatedFormats = new Map<Locale, Intl.DateTimeFormat>();
+const UpdatedAt = memo(function UpdatedAt({ value, locale }: { value: string; locale: Locale }) {
+  let format = updatedFormats.get(locale);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    updatedFormats.set(locale, format);
+  }
+  return <time dateTime={value}>{format.format(new Date(value))}</time>;
+});
+const unexpiredTrash = (list: Draft[], now: number) => list.filter(d => d.document.trashedAt !== undefined && !trashExpired(d.document, now));
 
 export function WritingLibrary({
   draft,
@@ -50,10 +63,14 @@ export function WritingLibrary({
   const [now, setNow] = useState(clockNow);
   useEffect(() => {
     setNow(clockNow());
-    const timer = setInterval(() => setNow(clockNow()), 1000);
+    // 일반 목록은 시간이 흘러도 휴지통 개수만 바뀔 수 있다. 그때만 다시 그린다.
+    const timer = setInterval(() => setNow(previous => {
+      const next = clockNow();
+      return showTrash || recent || unexpiredTrash(list, previous).length !== unexpiredTrash(list, next).length ? next : previous;
+    }), 1000);
     return () => clearInterval(timer);
-  }, [clockNow]);
-  const trashed = list.filter(d => d.document.trashedAt !== undefined && !trashExpired(d.document, now));
+  }, [clockNow, showTrash, recent, list]);
+  const trashed = unexpiredTrash(list, now);
   const deferredQuery = useDeferredValue(query);
   const results = useMemo(() => showTrash ? [] : searchDrafts([
     draft,
@@ -132,14 +149,7 @@ export function WritingLibrary({
             disabled={busy}
             onClick={() => void onSelect(d)}
           >
-            <time dateTime={d.document.updatedAt}>
-              {new Intl.DateTimeFormat(locale, {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              }).format(new Date(d.document.updatedAt))}
-            </time>
+            <UpdatedAt value={d.document.updatedAt} locale={locale} />
             <strong>{d.document.title || t("untitled")}</strong>
             <span className="document-excerpt">
               {match ? <>{before}<mark>{match}</mark>{after}</> : excerpt(d) || t("emptyExcerpt")}

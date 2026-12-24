@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures";
+import { newDraft } from "@wonboard/document";
 
 test("title input stops at the document limit and remains saveable and restorable", async ({ page }) => {
   await page.goto("/");
@@ -200,4 +201,37 @@ test("library highlights body matches and follows unsaved edits", async ({ page 
   await search.fill("바닷가");
   await expect(mark).toHaveText("바닷가");
   await expect(page.locator(".save-state")).toHaveText("Unsaved changes");
+});
+
+test("editing next to a long library reuses one date format per language", async ({ page }) => {
+  await page.addInitScript(() => {
+    const Native = Intl.DateTimeFormat;
+    const counter = window as unknown as { listFormats: number };
+    counter.listFormats = 0;
+    Intl.DateTimeFormat = new Proxy(Native, { construct(target, args) {
+      if (args[1]?.month === "short" && args[1]?.minute === "2-digit") counter.listFormats++;
+      return Reflect.construct(target, args);
+    } });
+  });
+  const formats = () => page.evaluate(() => (window as unknown as { listFormats: number }).listFormats);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Document body" })).toBeVisible();
+  const template = newDraft("en").document;
+  template.content.content = [{ type: "paragraph", content: [{ type: "text", text: "Simple text." }] }];
+  await page.evaluate(async documents => {
+    const url = "/apps/client/src/storage.ts", { openStorage, saveDraft } = await import(url);
+    const db = await openStorage();
+    for (const document of documents) await saveDraft(db, { document, blobs: {} }, 0);
+    db.close();
+  }, Array.from({ length: 300 }, (_, i) => ({ ...template, documentId: `long-${i}`, title: `Post ${i}`, updatedAt: new Date(Date.UTC(2026, 10, 1, 0, i)).toISOString() })));
+  await page.reload();
+  const rows = page.locator('.document-list[aria-label="My writing"] > button');
+  await expect(rows).toHaveCount(300);
+  const title = page.getByRole("textbox", { name: "Add title" });
+  for (const text of ["a", "ab", "abc", "abcd", "abcde"]) await title.fill(text);
+  await expect(rows.first().locator("strong")).toHaveText("abcde");
+  expect(await formats()).toBe(1);
+  await page.getByRole("combobox", { name: "Interface language" }).selectOption("ko");
+  await expect(page.locator(".document-list time").last()).toContainText("11월");
+  expect(await formats()).toBe(2);
 });

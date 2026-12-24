@@ -138,6 +138,15 @@ export default function App({
   const [trashUndo, setTrashUndo] = useState<Draft | null>(null);
   const [trashFailures, setTrashFailures] = useState<number | null>(null);
   const [logoutHeld, setLogoutHeld] = useState(false);
+  const recoveryNotices = useRef<HTMLDivElement>(null);
+  const [handledCopy, setHandledCopy] = useState<number | null>(null);
+  useEffect(() => {
+    if (handledCopy === null || busy) return;
+    setHandledCopy(null);
+    const left = recoveryNotices.current?.querySelectorAll(".recovery-notice");
+    if (left?.length) left[Math.min(handledCopy, left.length - 1)].querySelector<HTMLElement>("button:enabled")?.focus();
+    else editor?.commands.focus();
+  }, [handledCopy, busy, editor]);
   const importing = useRef(false);
   const [missingImages, setMissingImages] = useState(0);
   const [notice, setNotice] = useState("");
@@ -703,20 +712,29 @@ export default function App({
       </div>}
       {logoutHeld && writer.recovery.length > 0 && <div className="notice error" role="alert">{t("logoutRecoveryPending")}
         <button aria-label={t("close")} onClick={() => setLogoutHeld(false)}><Icon name="close" /></button></div>}
-      {writer.recovery.map(copy => {
+      {writer.recovery.length > 0 && <div className="recovery-notices" ref={recoveryNotices}>{writer.recovery.map((copy, index) => {
         // 목록을 읽기 전에는 원래 글에 이어 쓸지 새 글로 만들지 알 수 없다. 백업과 버리기만 열어 둔다.
         const mode = writer.listKnown ? recoveryMode(copy, writer.list.find(d => d.document.documentId === copy.documentId)) : "replace";
         // 제목이 같은 사본이 여럿이면 남긴 시각과 본문 첫머리로 가린다.
         // 새 형식이라 본문을 읽지 못하는 사본은 제목만 보여 준다. 여기서 던지면 정상 글까지 열 수 없다.
         const first = copy.draft.document.schemaVersion === 1 ? excerpt(copy.draft).replace(/\s+/g, " ").trim().slice(0, 40) : "";
+        const label = `recovery-${copy.token}`;
+        // 사본을 처리하면 그 단추가 사라진다. 다음 사본이나 편집기로 초점을 옮겨 키보드로 이어 가게 한다.
+        const handle = (action: () => Promise<boolean>) => async () => {
+          setBusy(true);
+          try { await action(); } finally { setHandledCopy(index); setBusy(false); }
+        };
         return <div className="notice recovery-notice" role="status" key={copy.token}>
+          {/* 단추 이름은 사본마다 같으니 어느 사본인지 짧은 설명으로 잇는다. */}
+          <span id={label} hidden>{[`${index + 1}/${writer.recovery.length}`, (copy.draft.document.title || t("untitled")).slice(0, 60),
+            Number.isFinite(Date.parse(copy.cachedAt)) && new Date(copy.cachedAt).toLocaleString(locale), first].filter(Boolean).join(" · ")}</span>
           <span>{t(mode === "replace" ? "recoveryFound" : "recoveryOld")} {copy.draft.document.title || t("untitled")}
             {Number.isFinite(Date.parse(copy.cachedAt)) && <>{" · "}<UpdatedAt value={copy.cachedAt} locale={locale} /></>}{first && ` · ${first}`}</span>
-          <button disabled={busy || !writer.listKnown} onClick={async () => { setBusy(true); try { await writer.recoverCopy(copy); } finally { setBusy(false); } }}>{t(mode === "replace" ? "recoverEdits" : "recoverAsNew")}</button>
-          <button disabled={busy} onClick={() => void recoveryBackup(copy.draft)}>{t("backup")}</button>
-          <button disabled={busy} onClick={() => void writer.discardCopy(copy)}>{t("discardEdits")}</button>
+          <button disabled={busy || !writer.listKnown} aria-describedby={label} onClick={handle(() => writer.recoverCopy(copy))}>{t(mode === "replace" ? "recoverEdits" : "recoverAsNew")}</button>
+          <button disabled={busy} aria-describedby={label} onClick={() => void recoveryBackup(copy.draft)}>{t("backup")}</button>
+          <button disabled={busy} aria-describedby={label} onClick={handle(() => writer.discardCopy(copy))}>{t("discardEdits")}</button>
         </div>;
-      })}
+      })}</div>}
       {storedFiles !== null && <div className="notice" role="status">
         <span>{t("filesStoredInLibrary", { count: storedFiles })}{" "}
           <button className="notice-action" disabled={busy} onClick={() => { setStoredFiles(null); openFiles(false); }}>{t("openFileLibrary")}</button></span>

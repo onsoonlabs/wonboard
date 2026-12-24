@@ -603,3 +603,45 @@ test("retrying a failed recovery as a new document neither piles up attachments 
   expect(await titles()).toEqual(["Unsent", "With notes"]);
   expect(await files()).toBe(2);
 });
+test("every recovery copy can be told apart and reached on a small screen", async ({ page, request }) => {
+  await seed(request);
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toContainText("Saved original");
+  const long = "Long title ".repeat(300);
+  await page.evaluate(async drafts => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    const { cacheRecovery } = await import(moduleUrl);
+    for (const document of drafts) await cacheRecovery({ document, blobs: {} });
+  }, [`${long}one`, "Second copy", "Third copy", `${long}four`].map((title, index) => ({ ...newDraft("en").document, documentId: `copy-${index}`, title })));
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.reload();
+  const notices = page.locator(".recovery-notice"), group = page.locator(".recovery-notices");
+  await expect(notices).toHaveCount(4);
+  // 안내가 화면을 다 차지하지 않고, 마지막 사본까지 영역 안에서 스크롤된다.
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(600 * 0.4 + 1);
+  expect((await page.locator(".writing-workspace").boundingBox())!.height).toBeGreaterThan(150);
+  expect(await group.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const described = await notices.getByRole("button", { name: "Discard copy" }).evaluateAll(buttons =>
+    buttons.map(button => document.getElementById(button.getAttribute("aria-describedby")!)!.textContent!));
+  expect(new Set(described).size).toBe(4);
+  for (const text of described) expect(text.length).toBeLessThan(200);
+  await group.hover(); await page.mouse.wheel(0, 20000);
+  const last = notices.last().getByRole("button", { name: "Discard copy" });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // 하나를 처리하면 초점이 남은 사본으로, 모두 처리하면 편집기로 간다.
+  const middle = notices.filter({ hasText: "Second copy" });
+  const next = notices.nth(await notices.evaluateAll(nodes => nodes.findIndex(node => node.textContent!.includes("Second copy"))));
+  await middle.getByRole("button", { name: "Discard copy" }).press("Enter");
+  await expect(notices).toHaveCount(3);
+  await expect(next.getByRole("button").first()).toBeFocused();
+  await notices.filter({ hasText: "Third copy" }).getByRole("button", { name: "Recover as new document" }).press("Enter");
+  await expect(notices).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".recovery-notice"))).toBe(true);
+  for (const left of [1, 0]) {
+    await notices.last().getByRole("button", { name: "Discard copy" }).press("Enter");
+    await expect(notices).toHaveCount(left);
+  }
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.type("Continued ");
+  await expect(page.locator(".tiptap")).toContainText("Continued");
+});

@@ -222,3 +222,25 @@ test("distributed file search matches an NFD name with an NFC query", async ({ p
   await panel.getByRole("searchbox").fill("사진");
   await expect(file).toHaveText(name);
 });
+
+test("the last file in a long trash can be scrolled to and restored", async ({ page, request }) => {
+  for (let index = 0; index < 20; index++) {
+    const path = `/api/files/binned-${index}`;
+    const file = await (await request.put(`${path}?name=binned-${index}-${"long-name-".repeat(6)}.txt`, { headers: { ...owner, "Content-Type": "text/plain" }, data: "kept" })).json();
+    expect((await request.patch(path, { headers: owner, data: { revision: file.revision, trashedAt: "requested" } })).status()).toBe(200);
+  }
+  await page.setViewportSize({ width: 1440, height: 700 }); await page.goto("/");
+  const sidebar = page.locator(".writing-library"), rows = sidebar.locator(".file-library-list li");
+  await sidebar.locator("footer").getByRole("button", { name: /^Trash/ }).click();
+  await sidebar.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await rows.first().scrollIntoViewIfNeeded(); await rows.first().hover();
+    await page.mouse.wheel(0, 20000);
+    await expect(rows.last().getByRole("button", { name: "Restore file", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(sidebar.getByRole("button", { name: "Files", exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await rows.last().getByRole("button", { name: "Restore file", exact: true }).click();
+  await expect(rows).toHaveCount(19);
+});

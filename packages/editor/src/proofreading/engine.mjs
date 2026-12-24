@@ -7,6 +7,10 @@ import {englishGrammar,explicitlyNamedEnglish} from './english-grammar.mjs';
 import {englishUsage} from './english-usage.mjs';
 import {communityNouns,communityNominalOnly,technicalAbbreviations,englishRecognizedTerms,communityActionNouns,communityAdjectiveStems,communityVerbStems,candidatePhraseBoundaries,candidateJoinedPhrases} from './community-vocabulary.mjs';
 const analysisLimit=48;
+export function preparePersonalWords(words) {
+  return new Set(words.flatMap(word=>[word,word.normalize('NFC').replaceAll('’',"'")]));
+}
+
 export function createChecker(data) {
   const sets=Object.fromEntries(Object.entries(data.ko).map(([k,v])=>[k,new Set(v)]));
   for(const word of [...communityNouns,...communityActionNouns])sets.noun.add(word);
@@ -355,7 +359,7 @@ export function createChecker(data) {
     return [...new Set(suggestions)].slice(0,5);
   }
   return function check(text,words=[],boundary={}) {
-    const personal=new Set(words.flatMap(word=>[word,word.normalize('NFC').replaceAll('’',"'")])),results=[];
+    const personal=Array.isArray(words)?preparePersonalWords(words):words,results=[];
     const mixedKorean=/[가-힣]/.test(text);
     // Spacing analysis depends on the word and this check's dictionary only.
     // Reuse it for repeated words; context rules and offsets stay per occurrence.

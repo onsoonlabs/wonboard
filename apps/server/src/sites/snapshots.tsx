@@ -3,9 +3,9 @@ import { PortableDocumentBody } from "@wonboard/renderer";
 import { attachmentNodes, referencedFileIds, type WriterDocument } from "@wonboard/document";
 import { HttpError, json, readJson, validId } from "./http";
 import { photoVariantKey } from "./photoObjects";
+import { nowSql, replacedVersionGrace } from "./storageCleanup";
 import type { SitesEnv } from "./types";
 
-const nowSql = "(CAST(strftime('%s','now') AS INTEGER)*1000 + CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 type Snapshot = { id: string; document_id: string; title: string; token: string; current_version: string;
   revision: number; expires_at: number | null; revoked: number; operation_id: string; server_now: number };
 type Source = { document: WriterDocument; storedTimestamp?: string; deadline: number | null };
@@ -34,7 +34,7 @@ async function assetResponse(request: Request, env: SitesEnv, snapshot: Snapshot
   const asset = await env.DB.prepare(`SELECT o.object_key,a.mime FROM snapshot_assets a
     JOIN snapshot_versions v ON v.id=a.version_id JOIN file_objects o ON o.id=a.object_id
     WHERE v.snapshot_id=? AND v.id=? AND a.media_id=? AND o.state='ready'
-    AND (v.id=? OR (?=0 AND v.retired_at IS NOT NULL AND v.retired_at+300000>${nowSql}))`)
+    AND (v.id=? OR (?=0 AND v.retired_at IS NOT NULL AND v.retired_at+${replacedVersionGrace}>${nowSql}))`)
     .bind(snapshot.id, version, mediaId, snapshot.current_version, privateView ? 1 : 0).first<{ object_key: string; mime: string }>();
   if (!asset) throw new HttpError(404, "notFound");
   const object = await env.MEDIA.get(asset.object_key);

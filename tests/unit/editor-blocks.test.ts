@@ -181,12 +181,60 @@ describe("`/` 메뉴 거르기", () => {
 });
 
 describe("본문 찾기", () => {
+  const schema = getSchema([StarterKit]);
   it("조합형으로 들어온 한글과 악센트도 찾고, 문서의 실제 자리를 가리킨다", () => {
-    const schema = getSchema([StarterKit]);
     const decomposed = "푸른 하늘 café".normalize("NFD");
     const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph(decomposed)] });
     const [sky] = findMatches(doc, "하늘"), [cafe] = findMatches(doc, "CAFÉ");
     expect(doc.textBetween(sky.from, sky.to)).toBe("하늘".normalize("NFD"));
     expect(doc.textBetween(cafe.from, cafe.to)).toBe("café".normalize("NFD"));
+  });
+  it.each([
+    ["Aᅡ뒤", "a", ["A"]],
+    ["Aᅡ뒤", "ᅡ뒤", ["ᅡ뒤"]],
+    ["q\u0301\u0301뒤", "\u0301", []],
+    ["q\u0301뒤 q", "q", ["q"]],
+    ["q\u0301\u0301뒤", "Q\u0301\u0301", ["q\u0301\u0301"]],
+    ["é e\u0301", "e", []],
+    ["각".normalize("NFD"), "가", []],
+    ["가각", "가각".normalize("NFD"), ["가각"]],
+    ["İA i\u0307A", "İA", ["İA"]],
+    ["ΟΣΑ οσ", "ΟΣ", ["ΟΣ"]],
+    ["🙂👩‍💻끝", "👩‍💻끝", ["👩‍💻끝"]],
+    ["👩‍💻", "👩", []],
+    ["👩‍👩👩👩", "👩👩", ["👩👩"]],
+    ["🙂", "\ud83d", []],
+  ] as const)("‘%s’에서 ‘%s’와 맞는 온전한 글자만 찾는다", (text, query, expected) => {
+    const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph(text)] });
+    expect(findMatches(doc, query).map(({ from, to }) => doc.textBetween(from, to))).toEqual(expected);
+  });
+  it("서식이 달라도 이어서 찾고, 줄바꿈에서 끊고, 본문에 쓴 U+FFFC만 찾는다", () => {
+    const doc = schema.node("doc", null, schema.node("paragraph", null, [
+      schema.text("A"), schema.text("b", [schema.mark("bold")]), schema.node("hardBreak"), schema.text("c\ufffc"),
+    ]));
+    expect(findMatches(doc, "ab")).toEqual([{ from: 1, to: 3 }]);
+    expect(findMatches(doc, "\ufffc")).toEqual([{ from: 5, to: 6 }]);
+    expect(findMatches(doc, "b\ufffcc")).toEqual([]);
+    expect(findMatches(doc, "bc")).toEqual([]);
+  });
+  it("여러 문자를 섞어도 찾은 범위는 겹치지 않고 원문이 검색어와 일치한다", () => {
+    let seed = 42;
+    const parts = ["가", "각", "ᄀ", "ᅡ", "ᆨ", "A", "q", "\u0301", "🙂", "\ufffc", null];
+    const pick = () => parts[(seed = seed * 16807 % 2147483647) % parts.length];
+    for (let i = 0; i < 40; i++) {
+      const nodes = Array.from({ length: 30 }, () => {
+        const text = pick();
+        return text ? schema.text(text) : schema.node("hardBreak");
+      });
+      const doc = schema.node("doc", null, schema.node("paragraph", null, nodes));
+      const query = pick() ?? "가각";
+      let end = 0;
+      for (const { from, to } of findMatches(doc, query)) {
+        expect(from).toBeGreaterThanOrEqual(end);
+        expect(to).toBeGreaterThan(from);
+        expect(doc.textBetween(from, to, undefined, "\0").normalize("NFC").toLowerCase()).toBe(query.normalize("NFC").toLowerCase());
+        end = to;
+      }
+    }
   });
 });

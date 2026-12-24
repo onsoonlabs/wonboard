@@ -884,11 +884,13 @@ button:not(.icon-button):hover:enabled {
 .trash-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .trash-dialog-actions button { max-width: 100%; white-space: normal; }
 
+.recovery-notices { flex: none; max-height: 40dvh; overflow-y: auto; }
 .recovery-notice { flex-wrap: wrap; overflow-wrap: anywhere; }
 .recovery-notice > span { min-width: 0; }
 
 .trash-row button, .writing-library > header > button:not(.icon-button) { font: inherit; font-size: 12px; border: 1px solid #ccc; border-radius: 4px; background: #fff; color: inherit; padding: 6px 8px; cursor: pointer; }
 
+.file-trash { flex: 1; min-height: 0; overflow-y: auto; }
 .file-trash-panel { min-width: 0; padding: 12px; }
 .file-trash-panel button { min-height: 36px; }
 .file-trash-panel > input { width: 100%; min-width: 0; }

@@ -297,6 +297,8 @@ test("two tabs recover newest in place and retry the older copy as a new documen
   await expect(recover).toHaveCount(2);
   await recover.first().click();
   const asNew = reopened.getByRole("button", { name: "Recover as new document" });
+  // 저장 직후 방금 복구한 사본이 목록에서 빠지기 전까지는 단추가 잠깐 둘이다.
+  await expect(asNew).toHaveCount(1);
   await expect(asNew).toBeEnabled();
   await expect(reopened.locator(".tiptap")).toContainText("Edited in B");
   await expect(reopened.locator(".tiptap")).toHaveAttribute("contenteditable", "false");

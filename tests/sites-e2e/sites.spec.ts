@@ -227,3 +227,19 @@ test("setup guidance fits both languages and links to deletion before consent", 
     await page.screenshot({ path: testInfo.outputPath(`guidance-${locale}-${width}.png`), fullPage: true });
   }
 });
+
+test("post settings describe the Site storage and what Share makes public", async ({ page, context }) => {
+  await context.setExtraHTTPHeaders({ "X-Wonboard-Test-User": "owner-fixture" });
+  await page.goto("/");
+  await expect(page.locator(".sites-gate, main").first()).toContainText("a file link delivers the original file");
+  await page.getByRole("checkbox", { name: "I understand where my data is stored", exact: false }).check();
+  await page.getByRole("button", { name: "Open my writing space" }).click();
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  const post = page.getByRole("complementary", { name: "Settings" });
+  await expect(post).toContainText("stored privately in your Site");
+  await expect(post).toContainText("Nothing is public until you confirm it there.");
+  await expect(post).not.toContainText("Stored in this browser only");
+  await page.getByRole("button", { name: "Options", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My ChatGPT Site", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Browser storage", exact: true })).toHaveCount(0);
+});

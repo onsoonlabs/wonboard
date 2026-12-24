@@ -22,6 +22,7 @@ export function Inspector({
   initialTab = "block",
   composing = false,
   onLink,
+  postNotes = [],
 }: {
   editor: Editor;
   defaultFont?: FontId;
@@ -32,6 +33,7 @@ export function Inspector({
   initialTab?: "block" | "attachments";
   composing?: boolean;
   onLink(): void;
+  postNotes?: readonly string[];
 }) {
   const t = translator(locale);
   const image = editor.isActive("media");
@@ -130,8 +132,7 @@ export function Inspector({
       ) : tab === "post" ? (
         <section>
           <h2>{t("post")}</h2>
-          <p>{t("localOnly")}</p>
-          <p>{t("publishLater")}</p>
+          {postNotes.map(note => <p key={note}>{note}</p>)}
         </section>
       ) : editor.isActive("video") ? (
         <section>

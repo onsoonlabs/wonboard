@@ -528,6 +528,7 @@ export default function App({
   const attached = writer.readOnly
     ? []
     : attachmentNodes(draft.document.content);
+  const storageNote = storageMode === "desktop" ? "deviceStorageHint" : storageMode === "sites" ? "sitesStorageHint" : storageMode === "extension" ? "extensionLocalOnly" : "localOnly";
   const attachmentCount =
     new Set(
       attached.filter((n) => n.type === "media").map((n) => n.attrs?.mediaId),
@@ -820,6 +821,7 @@ export default function App({
             onComposition={writer.composition}
             desktopEditing={window.wonboardDesktopEditing}
             attachmentCount={attachmentCount}
+            postNotes={[t(storageNote), t(storageMode === "sites" ? "shareNoteSites" : storageMode === "extension" ? "shareNoteExtension" : "shareOnSites")]}
             attachments={
               <AttachmentsPanel
                 onFiles={fileLibrary && !writer.readOnly && !writer.recovery.length ? () => openFiles(true) : undefined}
@@ -888,8 +890,8 @@ export default function App({
             </select>
           </label>
           <hr />
-          <h2>{t("storage")}</h2>
-          <p>{t(storageMode === "desktop" ? "deviceStorageHint" : storageMode === "sites" ? "sitesStorageHint" : storageMode === "extension" ? "extensionLocalOnly" : "localOnly")}</p>
+          <h2>{t(storageMode === "desktop" ? "deviceStorage" : storageMode === "sites" ? "sitesStorage" : "storage")}</h2>
+          <p>{t(storageNote)}</p>
           {(storageMode === "local" || storageMode === "extension") && <>
           <p>{usage}</p>
           {persistent !== null ? (

@@ -76,6 +76,8 @@ export interface WonboardEditorProps {
   overviewOpen?: boolean;
   attachments?: ReactNode;
   attachmentCount?: number;
+  /** 글 설정에 보일 저장 위치와 공유 안내. 편집기는 글이 어디에 저장되는지 모르므로 호스트가 알려 줄 때만 보인다. */
+  postNotes?: readonly string[];
   desktopEditing?: DesktopEditing;
   onTitleChange(title: string): void;
   onChange(content: ContentNode): void;
@@ -614,6 +616,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
             attachmentCount={props.attachmentCount}
             composing={composing}
             onLink={openLink}
+            postNotes={props.postNotes}
             onClose={() => props.onCloseInspector?.()}
           />
         ) : null}
@@ -622,7 +625,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
             onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setToolPanel(null); editor.commands.focus(); } }}>
             <Inspector key={toolPanel} editor={editor} defaultFont={props.defaultFont} locale={props.locale} initialTab={toolPanel}
               composing={composing} attachments={props.attachments} attachmentCount={props.attachmentCount}
-              onLink={openLink}
+              onLink={openLink} postNotes={props.postNotes}
               onClose={() => { setToolPanel(null); editor.commands.focus(); }} />
           </div>
         ) : null}

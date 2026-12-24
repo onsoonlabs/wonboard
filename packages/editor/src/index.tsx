@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Extension, type Editor as EditorType } from "@tiptap/core";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -229,6 +229,23 @@ export const DocumentLimits = Extension.create({
             hasValidNodeAttributes(transaction.doc) &&
             hasValidMarkAttributes(transaction.doc) &&
             hasValidDocumentStructure(transaction.doc)),
+      }),
+      new Plugin({
+        appendTransaction(transactions, previous, state) {
+          if (!transactions.some(tr => tr.docChanged)) return null;
+          // 마크만 바뀌면 위치 매핑은 비어 있다. 문서를 비교해 달라진 구간만 살핀다.
+          const from = previous.doc.content.findDiffStart(state.doc.content);
+          if (from === null) return null;
+          const to = previous.doc.content.findDiffEnd(state.doc.content)!.b;
+          if (to <= from) return null;
+          let cleanup: Transaction | null = null;
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name !== "fileRef" || !node.marks.length) return;
+            cleanup ??= state.tr;
+            cleanup.removeMark(pos, pos + node.nodeSize);
+          });
+          return cleanup;
+        },
       }),
     ];
   },

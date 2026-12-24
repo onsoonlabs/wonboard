@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
+import { EditorState, TextSelection, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
+import { history, undo, redo } from "../../packages/editor/node_modules/@tiptap/pm/dist/history/index.js";
+import { DocumentLimits } from "../../packages/editor/src";
+import { FileNode } from "../../packages/editor/src/FileNode";
 import StarterKit from "../../packages/editor/node_modules/@tiptap/starter-kit/dist/index.js";
 import {
   exportBackup,
   importBackup,
   newDraft,
   plainText,
+  sha256,
   validateDocument,
   type ContentNode,
 } from "@wonboard/document";
@@ -38,6 +43,57 @@ const withContent = (...content: ContentNode[]) => {
   draft.document.content = { type: "doc", content };
   return draft;
 };
+
+describe("첨부가 든 문단의 서식", () => {
+  const schema = getSchema([StarterKit, TextStyle, FileNode]);
+  const plugins = DocumentLimits.config.addProseMirrorPlugins as () => Plugin[];
+
+  it("저장된 굵게는 첨부에서만 지우고 일반 입력과 줄바꿈에는 정리 작업을 더하지 않는다", () => {
+    const initial = EditorState.create({ schema, plugins: plugins() });
+    const bold = schema.mark("bold");
+    const stored = initial.applyTransaction(initial.tr.addStoredMark(bold));
+    expect(stored.transactions).toHaveLength(1);
+    const typed = stored.state.applyTransaction(stored.state.tr.insertText("가"));
+    expect(typed.transactions).toHaveLength(1);
+    const line = typed.state.applyTransaction(typed.state.tr.replaceSelectionWith(schema.node("hardBreak")));
+    expect(line.transactions).toHaveLength(1);
+    expect(line.state.doc.firstChild!.lastChild!.marks).toEqual([bold]);
+    validateDocument(withContent(line.state.doc.firstChild!.toJSON()).document);
+    const file = schema.node("fileRef", { fileId: "report", label: "보고서" });
+    const insert = stored.state.tr.replaceSelectionWith(file);
+    expect(insert.doc.firstChild!.firstChild!.marks).toEqual([bold]);
+    expect(stored.state.apply(insert).doc.firstChild!.firstChild!.eq(file)).toBe(true);
+  });
+
+  it.each([
+    ["bold", {}], ["textStyle", { color: "#123456" }], ["link", { href: "https://example.com" }],
+  ] as const)("%s 서식은 앞뒤 글자에만 남고 백업과 실행 취소가 된다", async (name, attrs) => {
+    const file = { type: "fileRef", attrs: { fileId: "report", label: "보고서" } };
+    const draft = withContent({ type: "paragraph", content: [
+      { type: "text", text: "앞" }, file, { type: "text", text: "뒤" },
+    ] });
+    const blob = new Blob(["abc"], { type: "text/plain" });
+    draft.blobs.report = blob;
+    draft.document.files = { report: { id: "report", originalName: "report.txt", mime: blob.type, size: blob.size, sha256: await sha256(await blob.arrayBuffer()) } };
+    const doc = schema.nodeFromJSON(draft.document.content);
+    const selection = TextSelection.create(doc, 1, 4);
+    const initial = EditorState.create({ doc, selection, plugins: [...plugins(), history()] });
+    const mark = schema.mark(name, attrs);
+    const formatted = initial.apply(initial.tr.addMark(selection.from, selection.to, mark));
+    draft.document.content = formatted.doc.toJSON();
+    validateDocument(draft.document);
+    expect(draft.document.content.content![0].content).toEqual([
+      { type: "text", text: "앞", marks: [mark.toJSON()] }, file, { type: "text", text: "뒤", marks: [mark.toJSON()] },
+    ]);
+    expect(formatted.selection.eq(selection)).toBe(true);
+    expect((await importBackup(await exportBackup(draft))).document).toEqual(draft.document);
+    let state = formatted;
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(doc)).toBe(true);
+    expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(formatted.doc)).toBe(true);
+  });
+});
 
 describe("글상자와 표가 문서 형식을 통과한다", () => {
   it("저장·백업을 거쳐도 그대로 남는다", async () => {

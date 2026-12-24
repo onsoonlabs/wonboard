@@ -87,6 +87,31 @@ for (const width of [1440, 390]) {
   });
 }
 
+test("bold around an attachment saves and survives reload", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const body = page.getByRole("textbox", { name: "Document body" });
+  await body.fill("before after");
+  for (let i = 0; i < 5; i++) await body.press("ArrowLeft");
+  await expect.poll(() => body.evaluate(() => window.getSelection()?.anchorOffset)).toBe(7);
+  await page.getByRole("tab", { name: "Attachments 0", exact: true }).click();
+  await page.locator(".attachments-panel").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  await panel.locator('input[type="file"][multiple]').setInputFiles({
+    name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one"),
+  });
+  await panel.getByRole("checkbox", { name: "one.txt", exact: true }).check();
+  await panel.getByRole("button", { name: "Insert selected files" }).click();
+  await expect(body).toHaveText("before one.txt after");
+  await body.press("ControlOrMeta+a");
+  await body.press("ControlOrMeta+b");
+  await expect(body.locator("strong")).toHaveText(["before", "after"]);
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  await page.reload();
+  await expect(body.locator(".wb-file")).toHaveText("one.txt");
+  await expect(body.locator("strong")).toHaveText(["before", "after"]);
+});
+
 test("cancelling file selection preserves text, cursor and saved state", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

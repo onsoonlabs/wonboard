@@ -124,6 +124,9 @@ if (process.env.GITHUB_WORKFLOW === "pages") {
 // 앱 화면의 개인정보 안내 링크가 이 페이지를 가리키고, 페이지의 버전은 package.json에서 채운다.
 const versionSlot = "<!--VERSION-->";
 if (!privacy.includes(versionSlot)) problems.push("site/privacy.html에 버전 자리가 있어야 합니다.");
+// 「다른 점」 절은 그 버전에만 맞는 말이다. 버전을 올릴 때 고치거나 지우게 한다.
+if (privacy.includes('id="released"') && !privacy.includes(`v${manifest.version}에서 다른 점`))
+  problems.push(`site/privacy.html의 「다른 점」 절이 v${manifest.version}과 맞지 않습니다. 새 버전에 맞게 고치거나 지우세요.`);
 if (!read("apps/client/src/AboutLinks.tsx").includes("/wonboard/privacy.html")) problems.push("앱 화면의 개인정보 안내 링크가 privacy.html을 가리키지 않습니다.");
 if (problems.length) {
   console.error(problems.join("\n"));

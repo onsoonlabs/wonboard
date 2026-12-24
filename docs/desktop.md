@@ -2,7 +2,7 @@
 
 The desktop edition lives in `apps/desktop`. Its renderer imports the existing `apps/client/src/App.tsx`; the editor, document format, renderer, and translations remain shared with the web app.
 
-Status in 0.2.0-beta.1: the desktop edition is a companion for ChatGPT subscribers who need a desktop app, and during the beta it is for people who build it themselves. No installer, signed build or notarized build is distributed, and it is not published to the Mac App Store. Windows is excluded from the beta because it has never been checked on a real device.
+Status in 0.2.0-beta.1: the desktop edition is for people who need an app outside the browser and build it themselves. It needs no account or ChatGPT plan. No installer, signed build or notarized build is distributed, and it is not published to the Mac App Store. Windows is excluded from the beta because it has never been checked on a real device.
 
 ## Build and run
 
@@ -19,9 +19,9 @@ Requires Node.js 22.13+ and pnpm 11.19.0. Packaging creates an unsigned local ap
 
 ## Storage and privacy
 
-Electron's user-data directory contains `library/documents.sqlite` and `library/images/<sha256>`. On macOS this is normally `~/Library/Application Support/Wonboard/`. The renderer has no filesystem access: a sandboxed preload exposes only document list, load, and save operations. The main process validates documents, checks photo hashes, and rejects stale revisions. Photos are written before the SQLite transaction commits. Unreferenced photos are retained for now rather than risking deletion of a needed file.
+Electron's user-data directory contains `library/documents.sqlite` and `library/images/<sha256>`. On macOS this is normally `~/Library/Application Support/Wonboard/`. The renderer has no filesystem access: a sandboxed preload exposes only the document and file library operations (list, load, save or upload, change, delete), the editing menu, PDF creation and the interface language (`apps/desktop/src/preload.ts`). The main process validates documents, checks photo hashes, and rejects stale revisions. Photos are written before the SQLite transaction commits. Unreferenced photos are retained for now rather than risking deletion of a needed file.
 
-Documents save automatically and through the existing Save button. The status says “Saved to this device”, not saved to Sites. Closing with pending changes shows a warning in the current interface language and keeps the window open unless the user chooses to quit. Local data is not encrypted; the OS account controls access.
+Documents save automatically and through the existing Save button. The status says “Saved to this device”, not saved to Sites. Closing with pending changes shows a warning in the current interface language and keeps the window open unless the user chooses to quit. Local data is not encrypted; the OS account controls access. The personal spelling dictionary and settings are kept by the app window in the same user-data directory, outside `library/`, so deleting `library/` alone leaves them. To remove everything, download both backups and then follow [how to delete](https://onsoonlabs.github.io/wonboard/privacy.html#backup-en).
 
 The desktop edition uploads nothing. The Share button is visible, but outside the Sites edition it only shows a notice that sharing works in Wonboard installed on a ChatGPT site. Save to PC writes PDF, Word, text, Markdown or a ZIP backup to this computer.
 

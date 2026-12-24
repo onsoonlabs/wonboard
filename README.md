@@ -16,7 +16,7 @@ Wonboard는 글과 사진을 한곳에서 작성하고 보관한 뒤, 원하는 
 | 웨일 | 웨일 스토어 (심사 중) | 웨일 사이드바의 원보드 단추로 엽니다. 「넓게 열기」로 같은 글을 탭에서 엽니다. |
 | Safari (Mac) | App Store (심사 중) | 앱을 설치하고 Safari 설정의 「확장 프로그램」에서 원보드를 켜면, 도구 막대 단추가 새 탭에 원보드를 엽니다. |
 
-- **확장을 지우면 그 안의 글도 지워집니다.** 중요한 글은 「PC 저장」의 백업(.zip)으로 따로 받아 두세요. 백업은 「백업 가져오기」로 다시 엽니다.
+- **확장을 지우면 그 안의 글과 파일도 지워집니다.** 지우기 전에 「PC 저장」의 「모든 글 백업」과 「파일 보관함」의 「보관함 백업」을 둘 다 받으세요. 담기는 것과 되찾는 방법은 [지우기 전에 받을 백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)에 있습니다.
 - **브라우저 사이에는 자동 동기화가 없습니다.** 크롬에서 쓴 글을 Safari로 옮길 때도 ZIP 백업을 씁니다.
 - **Safari판은 PDF를 바로 내려받지 못합니다.** 「PC 저장」이 인쇄 창을 안내하고, 인쇄 창에서 「PDF로 저장」을 고릅니다. 워드·텍스트·마크다운·ZIP은 다른 브라우저와 같습니다.
 - iPhone·iPad의 Safari 확장은 TestFlight 베타에서 확인한 뒤에 엽니다. 아직 실기기에서 확인한 적이 없습니다.
@@ -27,6 +27,8 @@ Wonboard는 글과 사진을 한곳에서 작성하고 보관한 뒤, 원하는 
 - **[Sites판](#sites판-실험판)**: 자기 ChatGPT 사이트에 설치하는 실험판입니다. 새로 쓰기 시작한다면 브라우저 확장을 쓰세요.
 
 ## 베타에서 되는 것과 안 되는 것
+
+> 이 문서는 지금 소스 기준입니다. 태그 `v0.2.0-beta.1`로 받은 원보드는 **마크다운·워드 파일에 촬영 위치가 든 JPEG 원본을 그대로 넣고**, 「게시판용으로 옮기기」가 없습니다. [다른 점 전체](https://onsoonlabs.github.io/wonboard/privacy.html#released)
 
 - **무료입니다.** 원보드는 전면 무료이고 앞으로도 유료로 바꾸지 않습니다. 가입도, 광고도, 분석 도구도 없습니다.
 - **글은 내 브라우저 안에만 있습니다.** 확장판은 서버가 없고 글과 사진을 어디에도 올리지 않습니다. 그래서 「공유하기」의 공유 링크도 없습니다. 「공유하기」를 누르면 「게시판용으로 옮기기」가 열립니다. 글과 사진을 순서대로 하나씩 복사해 붙여 넣으세요. 사진 붙여넣기를 지원하지 않는 게시판에는 사진을 저장해 첨부하세요.
@@ -62,7 +64,7 @@ Sites판은 자신의 ChatGPT 사이트에 설치해 글과 사진을 보관합�
 
 ### 내 글과 공개 사진
 
-원보드의 글 목록·초안·원본 사진은 소유자 계정으로 접근을 제한합니다. 「공유하기」에서 공개를 확인한 게시용 사진만 외부 주소로 제공하며, 주소를 아는 사람은 보거나 복사할 수 있습니다. 공개 사진은 내 ChatGPT 요금제의 Sites 사용량을 쓰니 아래 [게시판 사진과 ChatGPT 요금](#게시판-사진과-chatgpt-요금)을 먼저 읽으세요. Sites는 베타이므로 별도 ZIP 백업을 보관하세요.
+원보드의 글 목록·초안·원본 사진은 소유자 계정으로 접근을 제한합니다. 「공유하기」에서 공개한 사진과 글 사본, 「파일 보관함」에서 만든 파일 링크만 외부 주소로 제공하며, 주소를 아는 사람은 보거나 복사할 수 있습니다. 사진에는 글 제목이나 원본 파일 이름이 함께 전달되고, 파일 링크는 원본을 그대로 줍니다. 자세한 범위는 [개인정보·저장 안내](https://onsoonlabs.github.io/wonboard/privacy.html)에 있습니다. 공개 사진은 내 ChatGPT 요금제의 Sites 사용량을 쓰니 아래 [게시판 사진과 ChatGPT 요금](#게시판-사진과-chatgpt-요금)을 먼저 읽으세요. Sites는 베타이므로 별도 ZIP 백업을 보관하세요.
 
 **워크스페이스 편집자로 초대한 사람은 Site의 실제 DB와 초안을 읽을 수 있습니다.** 원보드의 소유자 검사는 플랫폼 편집자의 접근을 막지 않습니다. 신뢰할 수 있는 사람에게만 편집 권한을 주세요. [공동 편집 안내](https://learn.chatgpt.com/docs/sites?surface=app#collaborate-on-a-site)
 
@@ -86,7 +88,7 @@ Sites판은 ChatGPT 로그인을 사용합니다. 소유자가 아직 없는 새
 
 ### 그만 쓰기
 
-삭제 전에 중요한 글과 사진을 ZIP으로 백업하세요. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
+삭제 전에 [백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)를 받으세요. 사이트를 지워도 내 브라우저에 남는 자료와 지우는 방법은 [지우는 방법](https://onsoonlabs.github.io/wonboard/privacy.html#delete)에 있습니다. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
 
 ### Sites 기능별 공식 안내
 
@@ -144,7 +146,7 @@ Sites 기능은 다음 문서를 정본으로 참조합니다. 원보드의 저�
 
 Wonboard is an open-source workspace for people who write thoughtful, image-rich posts and publish them to their communities. Write in a familiar editor, keep drafts together, and reduce repeated formatting and attachment work across forums.
 
-Wonboard is in beta (0.2.0-beta.1). It is free and will stay free, with no sign-up, no ads and no analytics. Wonboard runs as a browser extension for Chrome, Whale and Safari (Mac); the store listings are under review, so the links below say "under review" until they are published. In Chrome it opens in the side panel next to the page you are reading, in Whale it opens in the Whale sidebar, and in Safari the toolbar button opens it in a new tab. Documents and photos are stored only in that browser's extension storage and nothing is uploaded, so the extension has no share links: choose Share, then copy and paste each part in order. If the board blocks pasted photos, save and attach them. **Removing the extension also deletes its writing,** so keep a ZIP backup from Save to PC. The Safari edition cannot download a PDF directly and suggests saving a PDF from the print window instead. Safari on iPhone and iPad will open after it has been checked in TestFlight. The extension asks only for `unlimitedStorage` and, in Chrome, `sidePanel`; it cannot read or change web pages.
+Wonboard is in beta (0.2.0-beta.1). It is free and will stay free, with no sign-up, no ads and no analytics. Wonboard runs as a browser extension for Chrome, Whale and Safari (Mac); the store listings are under review, so the links below say "under review" until they are published. In Chrome it opens in the side panel next to the page you are reading, in Whale it opens in the Whale sidebar, and in Safari the toolbar button opens it in a new tab. Documents and photos are stored only in that browser's extension storage and nothing is uploaded, so the extension has no share links: choose Share, then copy and paste each part in order. If the board blocks pasted photos, save and attach them. **Removing the extension also deletes its writing,** so download both backups first: Back up all documents in Save to PC, and Back up library in the file library ([what each one holds](https://onsoonlabs.github.io/wonboard/privacy.html#backup-en)). This page describes the current source. Wonboard built from the `v0.2.0-beta.1` tag puts original JPEG photos, including any location data, into Markdown and Word files and has no board transfer screen ([all differences](https://onsoonlabs.github.io/wonboard/privacy.html#released-en)). The Safari edition cannot download a PDF directly and suggests saving a PDF from the print window instead. Safari on iPhone and iPad will open after it has been checked in TestFlight. The extension asks only for `unlimitedStorage` and, in Chrome, `sidePanel`; it cannot read or change web pages.
 
 - Chrome: Chrome Web Store (under review)
 - Whale: Whale Store (under review)

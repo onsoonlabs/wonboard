@@ -259,9 +259,10 @@ DB 변경이 있는 버전에서 달라지는 것:
 
 ## 그만 쓰는 방법
 
-1. 원보드에서 중요한 글과 사진을 ZIP으로 백업합니다.
+1. 원보드를 열어 복구할 편집이 있다는 안내가 나오면 먼저 복구하거나 백업합니다. 그다음 [백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)(「모든 글 백업」과 「보관함 백업」)를 받습니다.
 2. 잠시 닫아 두기만 하려면 Sites의 공유 설정에서 접근 범위를 나 또는 고른 사람만 열 수 있게 좁힙니다. 사이트와 자료는 남습니다.
 3. 완전히 지우려면 ChatGPT에서 **Sites**를 열어 해당 사이트를 찾고 **Delete site**를 고른 뒤, 안내에 따라 사이트 이름(slug)을 입력하고 **Permanently delete**를 누릅니다. [공식 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)
+4. 원보드를 쓴 브라우저마다 그 사이트 주소의 데이터를 지웁니다. 사이트를 지워도 [브라우저에 남는 자료](https://onsoonlabs.github.io/wonboard/privacy.html#delete)가 있습니다.
 
 삭제한 사이트는 되살릴 수 없습니다. 사이트에 연결된 저장소의 자료가 어디까지 지워지는지는 삭제 화면의 안내를 확인하세요. 이미 게시판에 붙인 사진을 다른 사람이 내려받은 사본은 회수되지 않습니다. 원보드에는 가입이 없으므로 따로 탈퇴할 계정도 없습니다.
 

@@ -39,7 +39,7 @@ Safari판은 사이드 패널이 없다. 도구 막대의 원보드 단추를 �
 
 글이 저장되는 곳
 - 글과 사진은 이 기기의 Safari 확장 저장소에만 저장됩니다. 원보드에는 서버, 회원 가입, 분석 도구, 광고가 없고 글을 어디에도 올리지 않습니다.
-- 확장이나 앱을 지우면 그 안의 글과 사진도 함께 지워집니다. 중요한 글은 「PC 저장」의 ZIP 백업으로 따로 보관하세요. 백업은 「백업 가져오기」로 다시 엽니다.
+- 확장이나 앱을 지우면 그 안의 글과 사진도 함께 지워집니다. 지우기 전에 「PC 저장」의 「모든 글 백업」과 「파일 보관함」의 「보관함 백업」을 둘 다 받으세요. 글에 붙이지 않은 파일은 보관함 백업에만 들어갑니다.
 - 다른 기기와 자동으로 맞춰지지 않습니다. 글을 옮길 때도 ZIP 백업을 씁니다.
 
 원보드는 무료이고 앞으로도 유료로 바꾸지 않습니다. MIT 라이선스의 오픈소스입니다.
@@ -57,7 +57,7 @@ What you can do
 
 Where your writing is stored
 - Documents and photos are stored only in Safari's extension storage on this device. Wonboard has no server, no sign-up, no analytics and no ads, and it uploads nothing.
-- Removing the extension or the app also deletes the writing in it. Keep important documents as a ZIP backup from Save to PC, and open a backup again with Restore backup.
+- Removing the extension or the app also deletes the writing in it. Before you remove it, download both Back up all documents in Save to PC and Back up library in the file library. Files not attached to a document are only in the library backup.
 - Nothing syncs to other devices. ZIP backups are also how you move writing between them.
 
 Wonboard is free and will stay free. It is open source under the MIT license.

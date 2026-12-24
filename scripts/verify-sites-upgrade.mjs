@@ -5,10 +5,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build } from "vite";
-import { createSitesTestRuntime, createSyntheticPng, syntheticPng } from "../tests/helpers/sites-runtime.ts";
+import { build, runnerImport } from "vite";
 
 const root = join(import.meta.dirname, "..");
+// 지원하는 Node 22.13~22.17은 .ts를 바로 읽지 못해 Vite로 읽는다.
+const { module: { createSitesTestRuntime, createSyntheticPng, syntheticPng } } =
+  await runnerImport(join(root, "tests/helpers/sites-runtime.ts"), { root, configFile: false, envFile: false, logLevel: "error" });
 const initial = "0000_sites-initial.sql";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 

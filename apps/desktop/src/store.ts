@@ -52,6 +52,14 @@ export function openDesktopStore(directory: string) {
         try { return [checkedFile(JSON.parse(String(row.body)))]; } catch { return []; }
       });
     },
+    /** 읽지 못해 filesList에서 빠진 행의 id. 휴지통에 있는 것이 확실한 행은 뺀다. 행을 고치거나 지우지 않는다. */
+    filesUnreadable(): string[] {
+      return db.prepare("SELECT id, body FROM library_files").all().flatMap(row => {
+        let file: Partial<LibraryFile> | undefined;
+        try { file = JSON.parse(String(row.body)); checkedFile(file as LibraryFile); return []; }
+        catch { return typeof file?.trashedAt === "string" && Number.isFinite(Date.parse(file.trashedAt)) ? [] : [String(row.id)]; }
+      });
+    },
     filesLoad(id: unknown) {
       const row = readLibraryFile(id);
       if (expiredFile(row.file)) throw new Error("missingFile");

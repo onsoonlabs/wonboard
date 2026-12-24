@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportLibraryBackup, restoreLibraryBackup, exportBackupCollection, limits, newDraft } from "@wonboard/document";
@@ -107,7 +108,7 @@ it("separates damaged and oversized files from the restorable rest", async () =>
 it("uses the same backup and restore for the desktop file library", async () => {
   const store = openDesktopStore(mkdtempSync(join(tmpdir(), "wonboard-library-backup-")));
   vi.stubGlobal("window", { wonboardDesktop: {
-    filesList: async () => store.filesList(), filesLoad: async (id: string) => store.filesLoad(id),
+    filesList: async () => store.filesList(), filesUnreadable: async () => store.filesUnreadable(), filesLoad: async (id: string) => store.filesLoad(id),
     filesUpload: async (...args: Parameters<typeof store.filesUpload>) => store.filesUpload(...args),
     filesChange: async (...args: Parameters<typeof store.filesChange>) => store.filesChange(...args),
   } });
@@ -126,4 +127,30 @@ it("uses the same backup and restore for the desktop file library", async () => 
     expect(await (await library.load(copy.id)).blob.text()).toBe("desktop bytes");
     expect((await library.list()).filter(file => !file.trashedAt)).toHaveLength(2);
   } finally { store.close(); vi.unstubAllGlobals(); }
+});
+
+it("reports desktop library files it could not read instead of leaving them out silently", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "wonboard-library-missing-")), store = openDesktopStore(directory);
+  vi.stubGlobal("window", { wonboardDesktop: {
+    filesList: async () => store.filesList(), filesUnreadable: async () => store.filesUnreadable(),
+    filesLoad: async (id: string) => store.filesLoad(id),
+    filesUpload: async (...args: Parameters<typeof store.filesUpload>) => store.filesUpload(...args),
+  } });
+  const rows = new DatabaseSync(join(directory, "documents.sqlite"));
+  try {
+    const library = openDesktopFileLibrary();
+    const [good, invalid, broken, trashed] = await Promise.all(["good", "invalid", "broken", "trashed"].map(name =>
+      library.upload(new File([name], `${name}.txt`))));
+    const write = (id: string, body: string) => rows.prepare("UPDATE library_files SET body = ? WHERE id = ?").run(body, id);
+    write(invalid.id, JSON.stringify({ ...invalid, sha256: "damaged" }));
+    write(broken.id, "{");
+    write(trashed.id, JSON.stringify({ ...trashed, sha256: "damaged", trashedAt: "2026-01-01T00:00:00Z" }));
+    expect((await library.list()).map(file => file.id)).toEqual([good.id]);
+    const { manifest } = await exportLibraryBackup(library);
+    expect(manifest.files.map(file => file.id)).toEqual([good.id]);
+    expect(manifest.skipped.map(item => [item.id, item.reason]).sort())
+      .toEqual([[invalid.id, "invalidDocument"], [broken.id, "invalidDocument"]].sort());
+    // 손상된 행은 그대로 둔다.
+    expect(rows.prepare("SELECT body FROM library_files WHERE id = ?").get(broken.id)?.body).toBe("{");
+  } finally { rows.close(); store.close(); vi.unstubAllGlobals(); }
 });

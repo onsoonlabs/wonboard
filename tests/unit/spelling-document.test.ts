@@ -53,6 +53,19 @@ describe("spelling document boundaries", () => {
       expect(state.doc.eq(doc)).toBe(true);
     }
   });
+  it("gives added letters the format of the corrected word, not of the code or link beside it", () => {
+    for (const mark of ["code", "link"]) {
+      const beside = text("ref", mark);
+      const doc = schema.node("doc", null, paragraph(beside, text("speling", "bold"), text("abc", mark)));
+      const { tr } = EditorState.create({ doc });
+      replaceSpelling(tr, 4, 11, "speling", "misspellings");
+      expect(tr.doc.eq(schema.node("doc", null, paragraph(beside, text("misspellings", "bold"), text("abc", mark))))).toBe(true);
+    }
+    const mixed = schema.node("doc", null, paragraph(text("앞"), text("가", "bold"), text("나", "italic")));
+    const { tr } = EditorState.create({ doc: mixed });
+    replaceSpelling(tr, 2, 4, "가나", "아가나다");
+    expect(tr.doc.eq(schema.node("doc", null, paragraph(text("앞"), text("아가", "bold"), text("나다", "italic"))))).toBe(true);
+  });
   it("rejects stale text and attempts to cross excluded content", () => {
     const doc = schema.node("doc", null, paragraph(text("one"), text("link", "link"), text("two")));
     const state = EditorState.create({ doc });

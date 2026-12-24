@@ -9,14 +9,11 @@ type FindState = { query: string; current: number; matches: Match[]; decorations
 export const findKey = new PluginKey<FindState>("wonboardFind");
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const fold = (text: string) => {
-  const lower = text.toLowerCase();
-  // 길이가 달라지는 글자(İ)만 그대로 두고 나머지는 대소문자를 무시한다.
-  return lower.length === text.length ? lower
-    : Array.from(text, char => char.toLowerCase().length === char.length ? char.toLowerCase() : char).join("");
-};
-// 그리스어 Σ는 단어 끝에서만 ς로 바뀐다. 후보를 넓게 찾고 실제 범위만 다시 fold한다.
+// 그리스어 σ는 단어 끝에서만 ς로 쓰니 같은 글자로 본다.
 const searchValue = (nfc: string) => nfc.toLowerCase().replaceAll("ς", "σ");
+// 소문자로 바꾸면 길이가 달라지는 글자(İ)는 그대로 두고 나머지는 대소문자를 무시한다.
+const fold = (text: string) => Array.from(text, char =>
+  char.toLowerCase().length === char.length ? searchValue(char) : char).join("");
 
 // NFC로 합쳐지거나 소문자로 바꾸며 길이가 달라져도, 한 글자의 양 끝만 원문 위치로 돌려놓는다.
 function boundaries(text: string, nfc: string, value: string) {
@@ -44,8 +41,8 @@ export function findMatches(doc: ProseMirrorNode, query: string): Match[] {
     let index = value.indexOf(needle);
     if (index < 0) return;
     const offsets = boundaries(text, nfc, value);
-    // 소문자 변환이 길이를 바꾸거나(İ) 문맥에 따라 달라질 때만 후보와 실제 비교가 다를 수 있다.
-    const verify = nfc.length !== value.length || nfcQuery.length !== needle.length || needle.includes("σ");
+    // 소문자 변환이 길이를 바꿀 때만(İ) 후보와 실제 비교가 다를 수 있다.
+    const verify = nfc.length !== value.length || nfcQuery.length !== needle.length;
     while (index >= 0) {
       const from = offsets[index], to = offsets[index + needle.length];
       if (from !== undefined && to !== undefined && (!verify || fold(text.slice(from, to).normalize("NFC")) === expected)) {

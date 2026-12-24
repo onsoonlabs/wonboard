@@ -1,5 +1,5 @@
 import { withoutUnusedMedia, validateDocument, sha256, type Draft } from "@wonboard/document";
-import { loadDrafts, loadDraft, openStorage, saveDraft, removeDraft, StorageConflict } from "./storage";
+import { loadDrafts, loadDraft, newestDraftFirst, openStorage, saveDraft, removeDraft, StorageConflict } from "./storage";
 import { openDesktopRepository } from "./desktopRepository";
 
 // "extension" keeps the same IndexedDB storage as "local"; only the shell differs
@@ -52,23 +52,24 @@ export async function openDraftRepository(mode: StorageMode, onBlocked: () => vo
     async list() {
       serverNow = Number.NaN;
       let nextServerNow = Number.NaN, nextReceivedAt = performance.now();
-      const drafts = new Map<string, Draft>();
-      let offset: number | null = 0;
+      const drafts: Draft[] = [];
+      let after: string | null = "";
       do {
-        const page = await (await sitesRequest(`/api/documents?offset=${offset}`)).json();
+        const page = await (await sitesRequest(`/api/documents?after=${encodeURIComponent(after)}`)).json();
         if (!Number.isFinite(page.serverNow)) throw new Error("invalidDocument");
         nextServerNow = page.serverNow; nextReceivedAt = performance.now();
-        if (!Array.isArray(page.documents) || !(page.nextOffset === null ||
-            (Number.isSafeInteger(page.nextOffset) && page.nextOffset > offset)))
+        if (!Array.isArray(page.documents) || !(page.nextAfter === null ||
+            (typeof page.nextAfter === "string" && page.nextAfter > after)))
           throw new Error("invalidDocument");
         for (const document of page.documents) {
           validateDocument(document);
-          drafts.set(document.documentId, { document, blobs: {} });
+          drafts.push({ document, blobs: {} });
         }
-        offset = page.nextOffset;
-      } while (offset !== null);
+        after = page.nextAfter;
+      } while (after !== null);
       serverNow = nextServerNow; receivedAt = nextReceivedAt;
-      return [...drafts.values()];
+      // Stable sort preserves SQLite BINARY ID order for equal timestamps.
+      return drafts.sort(newestDraftFirst);
     },
     async load(draft) {
       if (draft.document.revision === 0) return draft;

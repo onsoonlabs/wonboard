@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDraftRepository } from "../../apps/client/src/draftRepository";
 import { handleSitesRequest } from "../../apps/server/src/sites/worker";
 import { createSitesTestRuntime, createSyntheticPng, syntheticPng } from "../helpers/sites-runtime";
 import { newDraft, sha256, type WriterDocument } from "@wonboard/document";
@@ -17,6 +18,68 @@ describe("personal Sites API with real SQLite and simulated R2/identity", () => 
       body: body === undefined ? undefined : binary ? new Blob([body as Uint8Array<ArrayBuffer>]) : JSON.stringify(body),
     }), runtime.env);
   }
+  async function seedList(count: number) {
+    await setup();
+    const clock = databaseClock(Date.UTC(2026, 0, 1));
+    const ids = Array.from({ length: count }, (_, i) => ["-", "0", "A", "_", "a"][i] ?? `d${String(i).padStart(3, "0")}`);
+    for (const documentId of ids)
+      expect((await call(`/api/documents/${documentId}`, "PUT", { ...newDraft().document, documentId })).status).toBe(200);
+    return { ids, clock };
+  }
+  it.each([0, 99, 100, 101, 201])("lists %i tied documents once in binary ID order", async count => {
+    const { ids } = await seedList(count);
+    const seen: string[] = [];
+    let after = "";
+    for (let i = 0; i <= Math.floor(count / 100); i++) {
+      const page = await (await call(`/api/documents?after=${after}`)).json();
+      seen.push(...page.documents.map((doc: WriterDocument) => doc.documentId));
+      expect(page.nextAfter).toBe(page.documents.length === 100 ? seen.at(-1) : null);
+      after = page.nextAfter;
+    }
+    expect(seen).toEqual(ids);
+  });
+  it.each(["edit", "delete"])("keeps unread documents after a between-page %s", async change => {
+    const { ids, clock } = await seedList(101);
+    const repo = await openDraftRepository("sites", () => {});
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async path => call(String(path)));
+    fetch.mockImplementationOnce(async path => {
+      const first = await call(String(path));
+      clock(Date.UTC(2026, 0, 2));
+      if (change === "edit") {
+        const documentId = ids[100];
+        expect((await call(`/api/documents/${documentId}`, "PUT", { ...newDraft().document, documentId, revision: 1 })).status).toBe(200);
+      } else {
+        expect((await call(`/api/documents/${ids[0]}`, "DELETE", { revision: 1, deletionIntent: "manual" })).status).toBe(200);
+      }
+      return first;
+    });
+    try {
+      const listed = (await repo.list()).map(draft => draft.document.documentId);
+      expect(listed).toEqual(change === "edit" ? [ids[100], ...ids.slice(0, 100)] : ids);
+    } finally { fetch.mockRestore(); }
+  });
+  it("keeps offset pagination for older clients", async () => {
+    const { ids } = await seedList(101);
+    expect((await (await call("/api/documents?offset=0")).json()).nextOffset).toBe(100);
+    expect(await (await call("/api/documents?offset=100")).json()).toMatchObject({
+      documents: [{ documentId: ids[100] }], nextOffset: null });
+  });
+  it.each(["a/b", "constructor", "a".repeat(81)])("rejects invalid after=%s", async after => {
+    await setup();
+    const response = await call(`/api/documents?after=${after}`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "invalidDocument" });
+  });
+  it.each([undefined, "b", "a"])("rejects missing or stalled cursor %s", async nextAfter => {
+    const repo = await openDraftRepository("sites", () => {});
+    const page = { documents: [], serverNow: Date.now(), nextOffset: null };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ...page, nextAfter: "b" }))
+      .mockResolvedValueOnce(Response.json({ ...page, nextAfter }))
+      .mockRejectedValue(new Error("unexpected request"));
+    try { await expect(repo.list()).rejects.toThrow("invalidDocument"); }
+    finally { fetch.mockRestore(); }
+  });
   it("lists the trash timestamp from document JSON", async () => {
     await setup();
     const document = { ...newDraft().document, trashedAt: "2026-09-15T00:00:00.000Z" };

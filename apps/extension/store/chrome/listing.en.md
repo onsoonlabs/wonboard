@@ -24,7 +24,7 @@ What you can do
 
 Where your writing is stored
 - Documents and photos are stored only in this browser's extension storage. Wonboard has no server, no sign-up, no analytics and no ads, and it uploads nothing.
-- Removing the extension also deletes the writing in it. Keep important documents as a ZIP backup from Save to PC, and open a backup again with Restore backup.
+- Removing the extension also deletes the writing in it. Before you remove it, download both Back up all documents in Save to PC and Back up library in the file library. Files not attached to a document are only in the library backup.
 - Nothing syncs to other computers or browsers. ZIP backups are also how you move writing between them.
 
 Wonboard is free and will stay free. It is open source under the MIT license; the source code and support are on GitHub.

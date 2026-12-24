@@ -11,11 +11,29 @@ export function openStorage(
   onVersionChange?: () => void,
 ): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () =>
-      request.result.createObjectStore("drafts", {
-        keyPath: "document.documentId",
-      });
+    const request = indexedDB.open(name, 2);
+    request.onupgradeneeded = event => {
+      const db = request.result;
+      const binaries = db.createObjectStore("binaries");
+      if (event.oldVersion === 0) {
+        db.createObjectStore("drafts", { keyPath: "document.documentId" });
+        return;
+      }
+      // The versionchange transaction rolls the whole move back on abort.
+      // Copy every original, including unknown fields in newer documents.
+      const read = request.transaction!.objectStore("drafts").openCursor();
+      read.onsuccess = () => {
+        const cursor = read.result;
+        if (!cursor) return;
+        const record = cursor.value;
+        if (record.blobs && typeof record.blobs === "object" && !Array.isArray(record.blobs)) {
+          const ids = Object.keys(record.blobs);
+          for (const id of ids) binaries.put({ id, value: record.blobs[id] }, [cursor.primaryKey, id]);
+          cursor.update({ ...record, blobs: {}, binaryIds: ids });
+        }
+        cursor.continue();
+      };
+    };
     request.onsuccess = () => {
       request.result.onversionchange = () => {
         request.result.close();
@@ -72,42 +90,53 @@ export function toDraft(stored: StoredDraft): Draft {
     ),
   };
 }
+type DraftRecord = StoredDraft & { binaryIds?: string[] };
+const originals = (id: string) => IDBKeyRange.bound([id], [id, []]);
+
+function readOriginals(tx: IDBTransaction, stored: DraftRecord, done: (draft: Draft) => void) {
+  const draft = toDraft(stored);
+  if (!stored.binaryIds?.length) return done(draft);
+  const request = tx.objectStore("binaries").getAll(originals(stored.document.documentId));
+  request.onsuccess = () => {
+    const blobs = Object.fromEntries(request.result.map(({ id, value }) => [id, value]));
+    done(toDraft({ document: stored.document, blobs }));
+  };
+}
+
 export function loadDrafts(db: IDBDatabase, metadataOnly = false): Promise<Draft[]> {
   return new Promise((resolve, reject) => {
-    // A cursor releases each record's binary data before reading the next one.
     const drafts: Draft[] = [];
-    const request = db.transaction("drafts").objectStore("drafts").openCursor();
+    const tx = db.transaction(metadataOnly ? "drafts" : ["drafts", "binaries"]);
+    tx.onabort = () => reject(tx.error ?? new Error("storageFailed"));
+    const request = tx.objectStore("drafts").openCursor();
     request.onsuccess = () => {
-      // 레코드 하나가 깨졌다고 전체 목록을 버리지 않는다. 예전에는 변환이 한 번만
-      // 던져도 loadDrafts 가 통째로 실패해 useDrafts 가 빈 초안을 열었고, 멀쩡한
-      // 문서까지 전부 사라진 것처럼 보였다. 깨진 레코드만 격리하고 나머지는 연다.
       const cursor = request.result;
-      if (cursor) {
-        const stored = cursor.value as StoredDraft;
-        try {
-          // Metadata-only listing must still isolate unreadable records.
-          if (!stored?.blobs || typeof stored.blobs !== "object" || Array.isArray(stored.blobs))
-            throw new Error("malformedRecord");
-          drafts.push(toDraft(metadataOnly ? { ...stored, blobs: {} } : stored));
-        } catch (error) {
-          console.warn(
-            "Wonboard skipped an unreadable stored draft",
-            error instanceof Error
-              ? `${error.name}: ${error.message}`
-              : String(error),
-          );
+      if (!cursor) return resolve(drafts);
+      const stored = cursor.value as DraftRecord;
+      try {
+        if (!stored?.blobs || typeof stored.blobs !== "object" || Array.isArray(stored.blobs))
+          throw new Error("malformedRecord");
+        if (!metadataOnly) {
+          readOriginals(tx, stored, draft => { drafts.push(draft); cursor.continue(); });
+          return;
         }
-        cursor.continue();
-      } else resolve(drafts);
+        drafts.push(toDraft({ ...stored, blobs: {} }));
+      } catch (error) {
+        console.warn("Wonboard skipped an unreadable stored draft",
+          error instanceof Error ? error.message : String(error));
+      }
+      cursor.continue();
     };
     request.onerror = () => reject(request.error);
   });
 }
 export function loadDraft(db: IDBDatabase, id: string): Promise<Draft> {
   return new Promise((resolve, reject) => {
-    const request = db.transaction("drafts").objectStore("drafts").get(id);
+    const tx = db.transaction(["drafts", "binaries"]);
+    tx.onabort = () => reject(tx.error ?? new Error("storageFailed"));
+    const request = tx.objectStore("drafts").get(id);
     request.onsuccess = () => {
-      try { resolve(toDraft(request.result)); }
+      try { readOriginals(tx, request.result, resolve); }
       catch (error) { reject(error); }
     };
     request.onerror = () => reject(request.error);
@@ -135,19 +164,11 @@ export async function saveDraft(
   serializeDocument(snapshot.document);
   // Prepare binary data before opening the transaction: awaiting inside it can
   // auto-close IndexedDB transactions. ArrayBuffers also avoid WebKit Blob writes.
-  const stored = {
-    document: snapshot.document,
-    blobs: Object.fromEntries(
-      await Promise.all(
-        Object.entries(snapshot.blobs).map(async ([id, blob]) => [
-          id,
-          await bytesForStorage(blob),
-        ]),
-      ),
-    ),
-  };
+  const ids = Object.keys(snapshot.blobs);
+  const values = await Promise.all(ids.map(id => bytesForStorage(snapshot.blobs[id])));
+  const stored = { document: snapshot.document, blobs: {}, binaryIds: ids };
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction("drafts", "readwrite");
+    const transaction = db.transaction(["drafts", "binaries"], "readwrite");
     const store = transaction.objectStore("drafts");
     let conflict = false;
     let writeError: unknown;
@@ -159,6 +180,19 @@ export async function saveDraft(
         return;
       }
       try {
+        const binaries = transaction.objectStore("binaries");
+        const previous: DraftRecord | undefined = request.result;
+        const documentId = snapshot.document.documentId;
+        const previousIds = new Set(previous?.binaryIds);
+        for (const id of previousIds) {
+          if (!ids.includes(id)) binaries.delete([documentId, id]);
+        }
+        ids.forEach((id, index) => {
+          const old = previous?.document.media[id] ?? previous?.document.files?.[id];
+          const next = snapshot.document.media[id] ?? snapshot.document.files?.[id];
+          if (previousIds.has(id) && old && next && old.sha256 === next.sha256 && old.size === next.size) return;
+          binaries.put({ id, value: values[index] }, [documentId, id]);
+        });
         const write = store.put(stored);
         write.onerror = () => {
           writeError = write.error;
@@ -182,7 +216,7 @@ export async function saveDraft(
 
 export function removeDraft(db: IDBDatabase, id: string, revision: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction("drafts", "readwrite");
+    const transaction = db.transaction(["drafts", "binaries"], "readwrite");
     const store = transaction.objectStore("drafts");
     let conflict = false;
     const request = store.get(id);
@@ -191,6 +225,7 @@ export function removeDraft(db: IDBDatabase, id: string, revision: number): Prom
       if (request.result.document.revision !== revision) {
         conflict = true; transaction.abort(); return;
       }
+      transaction.objectStore("binaries").delete(originals(id));
       store.delete(id);
     };
     transaction.oncomplete = () => resolve();

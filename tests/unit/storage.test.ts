@@ -108,7 +108,13 @@ describe("atomic browser draft storage", () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(raw.blobs.photo).toBeInstanceOf(ArrayBuffer);
+    expect(raw.blobs).toEqual({});
+    const binary = await new Promise<any>((resolve, reject) => {
+      const request = db.transaction("binaries").objectStore("binaries").get([draft.document.documentId, "photo"]);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    expect(binary.value).toBeInstanceOf(ArrayBuffer);
     const restored = (await loadDrafts(db))[0];
     expect(restored.blobs.photo.type).toBe("image/png");
     expect(new Uint8Array(await restored.blobs.photo.arrayBuffer())).toEqual(
@@ -136,12 +142,15 @@ describe("atomic browser draft storage", () => {
     });
     draft.blobs.photo = blob;
     const saved = await saveDraft(db, draft, 0);
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
     await saveDraft(
       db,
       { ...saved, document: { ...saved.document, title: "글자만 변경" } },
       saved.document.revision,
     );
     expect(convert).toHaveBeenCalledOnce();
+    expect(put.mock.contexts.map(store => (store as IDBObjectStore).name)).toEqual(["drafts"]);
+    put.mockRestore();
     db.close();
   });
   it("saves and reloads a full document", async () => {
@@ -240,4 +249,60 @@ it("removes only the expected revision and treats an absent draft as success", a
     expect(await loadDrafts(db)).toHaveLength(0);
     await expect(saveDraft(db, saved, 1)).rejects.toBeInstanceOf(StorageConflict);
   } finally { db.close(); }
+});
+
+it("rolls back an interrupted v1 move and opens both windows on the intact v2 data", async () => {
+  const name = crypto.randomUUID();
+  const draft = newDraft(), id = draft.document.documentId;
+  const bytes = Uint8Array.of(1, 2, 3);
+  draft.document.revision = 1;
+  draft.document.media.photo = { id: "photo", originalName: "photo.jpg", mime: "image/jpeg",
+    width: 1, height: 1, size: bytes.length, sha256: "b".repeat(64) };
+  draft.document.content.content!.push({ type: "media", attrs: { mediaId: "photo" } });
+  function legacy() {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("drafts", { keyPath: "document.documentId" })
+          .put({ document: draft.document, blobs: { photo: bytes.buffer } });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  (await legacy()).close();
+  const update = IDBCursor.prototype.update;
+  const interrupt = vi.spyOn(IDBCursor.prototype, "update").mockImplementationOnce(function(this: IDBCursor, record) {
+    const request = update.call(this, record);
+    this.request.transaction!.abort();
+    return request;
+  });
+  try { await expect(openStorage(name)).rejects.toMatchObject({ name: "AbortError" }); }
+  finally { interrupt.mockRestore(); }
+  const old = await legacy();
+  expect(old.version).toBe(1);
+  expect(old.objectStoreNames.contains("binaries")).toBe(false);
+  const read = old.transaction("drafts").objectStore("drafts").get(id);
+  await new Promise<void>((resolve, reject) => {
+    read.onsuccess = () => resolve();
+    read.onerror = () => reject(read.error);
+  });
+  expect(read.result.blobs.photo).toEqual(bytes.buffer);
+  old.onversionchange = () => old.close();
+  const [one, two] = await Promise.all([openStorage(name), openStorage(name)]);
+  try {
+    const first = await loadDraft(one, id), second = await loadDraft(two, id);
+    expect(first.document).toEqual(draft.document);
+    expect(await first.blobs.photo.arrayBuffer()).toEqual(bytes.buffer);
+    const saved = await saveDraft(one, first, 1);
+    await expect(saveDraft(two, second, 1)).rejects.toBeInstanceOf(StorageConflict);
+    expect(await (await loadDraft(two, id)).blobs.photo.arrayBuffer()).toEqual(bytes.buffer);
+    await removeDraft(one, id, saved.document.revision);
+    const count = two.transaction("binaries").objectStore("binaries").count();
+    await new Promise<void>((resolve, reject) => {
+      count.onsuccess = () => resolve();
+      count.onerror = () => reject(count.error);
+    });
+    expect(count.result).toBe(0);
+  } finally { one.close(); two.close(); }
 });

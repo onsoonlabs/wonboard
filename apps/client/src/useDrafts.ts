@@ -499,22 +499,28 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     } finally { operating.current = false; setMutating(false); }
   }
   const canDuplicate = !readOnly && !recovery.length && !mutating && !isComposing && status !== "saving";
-  async function duplicate() {
+  // 복제가 실패할 때마다 첨부가 보관함에 새로 쌓이지 않게, 같은 원본은 처음 정한 첨부 ID를 다시 쓴다.
+  const duplicating = useRef({ sourceId: "", fileIds: new Map<string, string>() });
+  async function duplicate(onFailed: (message: string) => void) {
     if (!canDuplicate || !current.current || !db.current || frozen.current || running.current ||
         operating.current || composing.current) return null;
     // 처음 연 빈 초안도 복제할 때는 원본부터 목록에 남긴다.
     if (current.current.document.revision === 0 && !dirty()) update({});
     return withMutation(async () => {
-      const repository = db.current!;
-      const saved = await repository.save(duplicateDraft(current.current!, locale), 0);
+      const repository = db.current!, source = current.current!;
+      if (duplicating.current.sourceId !== source.document.documentId)
+        duplicating.current = { sourceId: source.document.documentId, fileIds: new Map() };
+      const saved = await repository.save(duplicateDraft(source, locale, duplicating.current.fileIds), 0);
+      duplicating.current.sourceId = "";
       if (db.current !== repository) return null;
       publishList(items => [saved, ...items]);
       select(saved, true, true);
       return saved;
     }, e => {
-      // 새 문서의 충돌로 원본까지 읽기 전용으로 바꾸지 않는다.
-      setError(e instanceof Error && e.message === "missingMedia" ? "missingMedia" : "storageFailed");
-      setStatus("error");
+      // 원본은 이미 저장됐다. 새 글의 실패로 원본을 저장 오류나 읽기 전용으로 바꾸지 않는다.
+      if (e instanceof Error && e.message === "missingFile") duplicating.current.sourceId = "";
+      setError("");
+      onFailed(e instanceof Error && e.message === "missingMedia" ? "missingMedia" : "duplicateFailed");
     });
   }
   async function saveConflictCopy() {

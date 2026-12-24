@@ -2,6 +2,7 @@ import { Fragment, memo, useDeferredValue, useEffect, useMemo, useState, type Re
 import { Icon } from "@wonboard/editor";
 import type { Draft, Locale } from "@wonboard/document";
 import { excerpt, searchDrafts } from "./writingSearch";
+import { useFullTexts } from "./sitesWritingSearch";
 import { translator } from "@wonboard/locales";
 import { trashDaysRemaining, trashExpired } from "./trash";
 import type { StorageMode } from "./draftRepository";
@@ -72,10 +73,13 @@ export function WritingLibrary({
   }, [clockNow, showTrash, recent, list]);
   const trashed = unexpiredTrash(list, now);
   const deferredQuery = useDeferredValue(query);
+  const openId = draft.document.documentId;
+  const others = useMemo(() => list.filter(d => d.document.documentId !== openId), [list, openId]);
+  const texts = useFullTexts(others, storageMode === "sites" && !showTrash && deferredQuery !== "");
   const results = useMemo(() => showTrash ? [] : searchDrafts([
     draft,
-    ...list.filter(d => d.document.documentId !== draft.document.documentId),
-  ], deferredQuery, locale), [draft, list, deferredQuery, locale, showTrash]);
+    ...texts.documents,
+  ], deferredQuery, locale), [draft, texts.documents, deferredQuery, locale, showTrash]);
   const documents = recent
     ? results.filter(({ draft }) => Date.now() - Date.parse(draft.document.updatedAt) < 7 * 86400000)
     : results;
@@ -165,7 +169,9 @@ export function WritingLibrary({
           </div>}
           </Fragment>
         ))}
-        {!documents.length ? <p>{t("noDocuments")}</p> : null}
+        {texts.loading ? <p role="status">{t("writingSearchLoading")}</p>
+          : texts.failed ? <p role="status">{t(texts.failed === 1 ? "writingSearchIncomplete" : "writingSearchIncompleteMany", { count: texts.failed })}</p>
+          : !documents.length ? <p>{t("noDocuments")}</p> : null}
       </nav>
       <footer>
         {onFiles ? <button disabled={busy} onClick={onFiles}>{t("fileLibrary")}</button> : null}

@@ -14,7 +14,7 @@ for (const stage of ["source", "copy"]) test(`a quota error saving the ${stage} 
       return put.call(this, value, key);
     };
   }, stage);
-  await checkDuplicateFailure(page);
+  await checkDuplicateFailure(page, stage);
 });
 
 test("글 복제는 한글 조합이 끝나야 활성화된다", async ({ page }) => {

@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { newDraft } from "@wonboard/document";
+import { createHash } from "node:crypto";
 import { checkDuplicateFailure, duplicateThenDeleteSource } from "../helpers/duplicate-draft";
 
 test.beforeEach(async ({ request, context }) => {
@@ -24,4 +26,38 @@ test("a conflict saving the new document leaves the Sites source selected and ed
   const { documents } = await (await request.get("/api/documents", { headers: { "X-Wonboard-Test-User": "owner-fixture" } })).json();
   expect(documents).toHaveLength(1);
   expect(JSON.stringify(documents[0].content)).toContain("Latest edits");
+});
+
+test("retrying a failed Sites duplicate does not pile up attachments in the library", async ({ page, request }) => {
+  const headers = { "X-Wonboard-Test-User": "owner-fixture", Origin: "http://127.0.0.1:5174" };
+  const bytes = Buffer.from("private notes");
+  expect((await request.put("/api/files/notes?name=notes.txt", { headers: { ...headers, "Content-Type": "text/plain" }, data: bytes })).status()).toBe(201);
+  const { document } = newDraft("en");
+  document.title = "Original";
+  document.files = { notes: { id: "notes", originalName: "notes.txt", mime: "text/plain", size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
+  document.content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "fileRef", attrs: { fileId: "notes", label: "notes.txt" } }] }] };
+  expect((await request.put(`/api/documents/${document.documentId}`, { headers, data: document })).status()).toBe(200);
+  const files = async () => (await (await request.get("/api/files", { headers })).json()) as { id: string; revision: number }[];
+  let attempts = 0;
+  await page.route("**/api/documents/*", route => route.request().method() === "PUT"
+    ? (attempts++, route.fulfill({ status: 503, json: { error: "storageFailed" } })) : route.continue());
+  await page.goto("/");
+  const duplicate = page.getByRole("button", { name: "Duplicate post" });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await duplicate.click();
+    await expect.poll(() => attempts).toBe(attempt);
+    await expect(duplicate).toBeEnabled();
+    expect(await files()).toHaveLength(2);
+  }
+  // 남은 파일을 사용자가 보관함에서 지워도 다음 복제가 막힌 채로 남지 않는다.
+  const left = (await files()).find(file => file.id !== "notes")!;
+  await request.patch(`/api/files/${left.id}`, { headers, data: { revision: left.revision, trashedAt: "requested" } });
+  expect((await request.delete(`/api/files/${left.id}`, { headers, data: { revision: left.revision + 1 } })).status()).toBe(200);
+  await request.post("/api/files/cleanup", { headers, data: {} });
+  await page.unroute("**/api/documents/*");
+  await duplicate.click();
+  await expect(page.getByRole("status").filter({ hasText: "Could not duplicate" })).toBeVisible();
+  await duplicate.click();
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Original copy");
+  expect(await files()).toHaveLength(2);
 });

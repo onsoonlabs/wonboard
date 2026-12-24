@@ -726,7 +726,8 @@ export default function App({
             busy={busy}
             canTrash={canTrash}
             onDuplicate={!busy && writer.canDuplicate ? async () => {
-              if (await writer.duplicate() && window.matchMedia("(max-width: 899px)").matches)
+              setNotice("");
+              if (await writer.duplicate(setNotice) && window.matchMedia("(max-width: 899px)").matches)
                 setLibrary(false);
             } : undefined}
             onTrash={value => void requestTrash("move", value)}

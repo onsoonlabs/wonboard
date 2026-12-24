@@ -107,3 +107,15 @@ it("파일명과 헤더까지 더해 한도를 넘으면 ZIP을 만들지 않는
     zip.mockRestore();
   }
 });
+
+it("일반 ZIP에 담을 수 없는 장수면 빈 파일로 읽히는 ZIP을 만들지 않는다", async () => {
+  const draft = await photoDraft();
+  const names = imageNames(draft.document), [post] = boardPosts(draft.document);
+  const zip = vi.spyOn(documents, "zipFiles").mockResolvedValue(new Uint8Array());
+  try {
+    await photoZip(draft, names, Array(65_534).fill(post));
+    expect(Object.keys(zip.mock.calls[0][0])).toHaveLength(65_534);
+    await expect(photoZip(draft, names, Array(65_535).fill(post))).rejects.toMatchObject({ code: "archiveLimit" });
+    expect(zip).toHaveBeenCalledOnce();
+  } finally { zip.mockRestore(); }
+});

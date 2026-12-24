@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentNode, Draft, Locale } from "@wonboard/document";
 import { translator } from "@wonboard/locales";
 import { boardPosts, download, imageNames, type BoardStep } from "./pcSave";
-import { copyPhoto, photoBlob, savePhotos } from "./boardPhotos";
+import { copyPhoto, photoBlob, savedPhotoSize, savePhotoSize, savePhotos } from "./boardPhotos";
 
 const photosKey = "wonboard-board-photos-per-post";
 
@@ -30,6 +30,7 @@ export function BoardDialog({ draft, locale, urls, onClose }: {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ step: BoardStep | "all"; message: string }>();
   const [limit, setLimit] = useState(savedPhotoLimit);
+  const [size, setSize] = useState(savedPhotoSize);
   const [invalid, setInvalid] = useState(false);
   const posts = useMemo(() => boardPosts(draft.document, limit), [draft.document, limit]);
   const names = useMemo(() => imageNames(draft.document), [draft.document]);
@@ -61,10 +62,21 @@ export function BoardDialog({ draft, locale, urls, onClose }: {
     } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="publication-dialog board-dialog" aria-labelledby="board-title"
-    onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header><h2 id="board-title">{t("boardTransfer")}</h2><button onClick={onClose}>{t("close")}</button></header>
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <header><h2 id="board-title">{t("boardTransfer")}</h2><button disabled={busy} onClick={onClose}>{t("close")}</button></header>
     <p role="status">{t("shareInExtension")}</p>
     <p>{t("boardFormattingNotice")}</p>
+    {names.size > 0 && <label className="board-limit">
+      {t("boardPhotoSize")}
+      <select value={size} disabled={busy} onChange={event => {
+        setSize(savePhotoSize(event.currentTarget.value));
+        setResult(undefined);
+      }}>
+        <option value="original">{t("boardOriginalSize")}</option>
+        <option value="2048">{t("boardLongEdge", { pixels: 2048 })}</option>
+        <option value="1280">{t("boardLongEdge", { pixels: 1280 })}</option>
+      </select>
+    </label>}
     {(posts.length > 1 || posts[0].photoIds.length >= 2) && <label className="board-limit">
       {t("boardPhotosPerPost")}
       <input type="number" min={1} max={100} step={1} inputMode="numeric" disabled={busy}
@@ -90,16 +102,16 @@ export function BoardDialog({ draft, locale, urls, onClose }: {
           </> : <>
             <img src={urls[step.id]} alt={names.get(step.id)} />
             <div className="export-actions">
-              <button disabled={busy} onClick={() => void run(step, () => copyPhoto(draft, step.id), true)}>{t("boardCopyPhoto")}</button>
+              <button disabled={busy} onClick={() => void run(step, () => copyPhoto(draft, step.id, size), true)}>{t("boardCopyPhoto")}</button>
               <button disabled={busy} onClick={() => void run(step, async () =>
-                download(await photoBlob(draft, step.id), names.get(step.id)!))}>{t("boardSavePhoto")}</button>
+                download(await photoBlob(draft, step.id, size), names.get(step.id)!))}>{t("boardSavePhoto")}</button>
             </div>
           </>}
           {result?.step === step && <span role="status">{result.message}</span>}
         </li>)}
       </ol>
     </Fragment>)}
-    {names.size > 0 && <button disabled={busy} onClick={() => void run("all", () => savePhotos(draft, names, posts))}>{t("boardSaveAll")}</button>}
+    {names.size > 0 && <button disabled={busy} onClick={() => void run("all", () => savePhotos(draft, names, posts, size))}>{t("boardSaveAll")}</button>}
     {result?.step === "all" && <span role="status">{result.message}</span>}
   </dialog>;
 }

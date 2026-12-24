@@ -3,7 +3,9 @@ import {
 } from "@wonboard/document";
 import { newestDraftFirst } from "./storage";
 
-type Body = { text: string; locale?: Locale; find?: ReturnType<typeof prepareTextSearch> };
+type Find = ReturnType<typeof prepareTextSearch>;
+// 검색어를 둔 채 글을 쓰면 목록 전체를 다시 훑는다. 바뀌지 않은 본문은 마지막 결과를 그대로 쓴다.
+type Body = { text: string; locale?: Locale; find?: Find; query?: string; hit?: ReturnType<Find> };
 const bodies = new WeakMap<ContentNode, Body>();
 
 function bodyOf({ document }: Draft): Body {
@@ -41,8 +43,13 @@ export function searchDrafts(list: Draft[], query: string, locale: Locale): Row[
     if (known && (!body.find || body.locale !== locale)) {
       body.find = prepareTextSearch(body.text, locale);
       body.locale = locale;
+      body.query = undefined;
     }
-    const hit = known ? body.find!(query) : undefined;
+    if (known && body.query !== query) {
+      body.hit = body.find!(query);
+      body.query = query;
+    }
+    const hit = known ? body.hit : undefined;
     if (!title && !hit) continue;
     const row: Row = { draft };
     if (hit) {

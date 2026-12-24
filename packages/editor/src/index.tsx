@@ -220,6 +220,22 @@ export const hasValidNodeAttributes = (doc: TraversableDoc) => {
   });
   return valid;
 };
+// 코드 블록은 글자만 담는다. 문단을 코드 블록으로 바꾸거나 앞의 코드 블록에 합치면 ProseMirror가
+// 첨부 노드만 하나씩 조용히 지운 뒤 나머지를 옮긴다. 그런 변경은 통째로 거부해 첨부를 지킨다.
+// 첨부를 골라 지우는 변경은 코드 블록으로 끝나지 않거나 더 넓은 범위를 한 번에 지우므로 걸리지 않는다.
+const dropsFileIntoCodeBlock = (transaction: Transaction) => {
+  // 실행 취소는 첨부를 넣기 전의 상태로 정당하게 돌아갈 수 있다.
+  if (transaction.getMeta("history$")) return false;
+  return transaction.mapping.maps.some((map, index) => {
+    let drops = false;
+    map.forEach((from, to) => {
+      if (drops || to - from !== 1 || transaction.docs[index].nodeAt(from)?.type.name !== "fileRef") return;
+      const position = transaction.mapping.slice(index + 1).map(from);
+      drops = transaction.doc.resolve(position).parent.type.name === "codeBlock";
+    });
+    return drops;
+  });
+};
 export const DocumentLimits = Extension.create({
   name: "wonboardTextLimit",
   addProseMirrorPlugins() {
@@ -231,7 +247,8 @@ export const DocumentLimits = Extension.create({
             hasValidOrderedListStarts(transaction.doc) &&
             hasValidNodeAttributes(transaction.doc) &&
             hasValidMarkAttributes(transaction.doc) &&
-            hasValidDocumentStructure(transaction.doc)),
+            hasValidDocumentStructure(transaction.doc) &&
+            !dropsFileIntoCodeBlock(transaction)),
       }),
       new Plugin({
         appendTransaction(transactions, previous, state) {

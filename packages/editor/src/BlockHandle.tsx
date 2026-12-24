@@ -4,7 +4,7 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { Locale } from "@wonboard/document";
 import { translator, type MessageKey } from "@wonboard/locales";
 import { Icon } from "./icons";
-import { deleteBlock, duplicateBlock, isBlockType, moveBlock, topLevelBlocks, turnInto, turnIntoTypes } from "./blockActions";
+import { deleteBlock, duplicateBlock, isBlockType, moveBlock, selectionHasFiles, topLevelBlocks, turnInto, turnIntoTypes } from "./blockActions";
 
 /** 문단 왼쪽의 ⋮⋮ 손잡이. 끌어서 옮기고, 누르면 이 블록을 바꾸는 메뉴가 열린다. */
 export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: Locale; page: RefObject<HTMLDivElement | null> }) {
@@ -87,10 +87,10 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
               <hr />
               <p className="edit-menu-note">{t("turnInto")}</p>
               {turnIntoTypes.map(type => (
-                <button key={type} type="button" role="menuitem" aria-pressed={isBlockType(editor, type)}
+                <button key={type} type="button" role="menuitem" aria-pressed={isBlockType(editor, type)} disabled={type === "codeBlock" && selectionHasFiles(editor)}
                   onClick={() => act(() => { selectBlock(); turnInto(editor, type); })}>
                   <Icon name={type.startsWith("heading") ? "heading" : type} />
-                  <span>{type.startsWith("heading") ? `${t("heading")} ${type.slice(7)}` : t(type as MessageKey)}</span>
+                  <span>{type.startsWith("heading") ? `${t("heading")} ${type.slice(7)}` : t(type as MessageKey)}{type === "codeBlock" && selectionHasFiles(editor) ? <small>{t("codeBlockHasFiles")}</small> : null}</span>
                 </button>
               ))}
             </div>

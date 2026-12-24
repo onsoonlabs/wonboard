@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { syntheticPng } from "../helpers/sites-runtime";
+import { newDraft } from "@wonboard/document";
 
 const owner = { "X-Wonboard-Test-User": "owner-fixture", Origin: "http://127.0.0.1:5174" };
 test.beforeEach(async ({ request, context }) => {
@@ -70,4 +71,66 @@ test("shared writing stays frozen until library update, then revokes independent
     await expect(korean).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await anonymous.close(); }
+});
+
+for (const change of ["trashed", "edited"] as const) test(`consent to share does not carry over when the open draft is ${change} elsewhere`, async ({ page, request }) => {
+  const other = newDraft("en").document, target = newDraft("en").document;
+  const save = (document: typeof target, data: object) => request.put(`/api/documents/${document.documentId}`, { headers: owner, data: { ...document, ...data } });
+  expect((await save(other, { title: "Private B", updatedAt: "2026-01-01T00:00:00.000Z" })).status()).toBe(200);
+  expect((await save(target, { title: "Shared A" })).status()).toBe(200);
+  const published: string[] = [];
+  page.on("request", sent => { if (sent.method() === "POST" && /\/(snapshots|publish)$/.test(new URL(sent.url()).pathname)) published.push(sent.postData() ?? ""); });
+  await page.goto("/");
+  const title = page.getByRole("textbox", { name: "Add title" });
+  await expect(title).toHaveValue("Shared A");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Share", exact: true });
+  await dialog.getByRole("checkbox").check();
+
+  const now = new Date().toISOString();
+  expect((await save(target, change === "trashed" ? { title: "Shared A", revision: 1, trashedAt: now, updatedAt: now }
+    : { title: "Shared A, changed elsewhere", revision: 1, updatedAt: now })).status()).toBe(200);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const current = change === "trashed" ? "Private B" : "Shared A, changed elsewhere";
+  await expect(title).toHaveValue(current);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("The draft you were sharing changed", { exact: false })).toBeVisible();
+  expect(published).toEqual([]);
+
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const create = dialog.getByRole("button", { name: "Create shared writing snapshot", exact: true });
+  await expect(create).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await create.click();
+  const url = await dialog.getByRole("textbox", { name: "Shared writing URL", exact: true }).inputValue();
+  expect(await (await request.get(url, { headers: {} })).text()).toContain(current);
+  expect(published).toHaveLength(1);
+});
+
+for (const button of ["Create shared writing snapshot", "Publish photos and prepare HTML"]) test(`${button} stops when the draft changes while photos are prepared`, async ({ page, request }) => {
+  const published: string[] = [];
+  page.on("request", sent => { if (sent.method() === "POST" && /\/(snapshots|publish)$/.test(new URL(sent.url()).pathname)) published.push(sent.url()); });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Add title" }).fill("Draft with a photo");
+  await page.getByRole("tab", { name: "Attachments 0", exact: true }).click();
+  await page.locator('.attachments-panel input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: syntheticPng });
+  await expect(page.locator(".tiptap .wb-media img")).toHaveCount(1);
+  await expect(page.getByText("Saved to my Site", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Share", exact: true });
+  await dialog.getByRole("checkbox").check();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/variant", async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); });
+  const preparing = page.waitForRequest("**/variant");
+  await dialog.getByRole("button", { name: button, exact: true }).click();
+  const path = new URL((await preparing).url()).pathname.split("/media/")[0]!;
+  const saved = await (await request.get(path, { headers: owner })).json();
+  const now = new Date().toISOString();
+  expect((await request.put(path, { headers: owner, data: { ...saved, trashedAt: now, updatedAt: now } })).status()).toBe(200);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toHaveCount(0);
+  release();
+  await expect(page.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
+  expect(published).toEqual([]);
 });

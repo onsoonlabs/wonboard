@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { WonboardEditor, Icon, captureAttachmentSelection, insertAttachmentContent, type EditorHandle } from "@wonboard/editor";
 import { DocumentPreview } from "@wonboard/renderer";
 import {
@@ -142,12 +142,17 @@ export default function App({
   const [trashFailures, setTrashFailures] = useState<number | null>(null);
   const [logoutHeld, setLogoutHeld] = useState(false);
   const recoveryNotices = useRef<HTMLDivElement>(null);
-  const [handledCopy, setHandledCopy] = useState<number | null>(null);
+  const [handledCopy, setHandledCopy] = useState<{ index: number; failed: HTMLElement | null } | null>(null);
   useEffect(() => {
     if (handledCopy === null || busy) return;
     setHandledCopy(null);
+    const { index, failed } = handledCopy, active = document.activeElement;
+    // 처리하는 동안 다른 곳을 눌렀으면 그대로 둔다.
+    if (active && active !== document.body && active !== failed) return;
+    // 실패하면 다시 시도할 수 있게 누른 단추로 돌아간다. 첫 단추로 보내면 버리려다 복구하게 된다.
+    if (failed) { failed.focus(); return; }
     const left = recoveryNotices.current?.querySelectorAll(".recovery-notice");
-    if (left?.length) left[Math.min(handledCopy, left.length - 1)].querySelector<HTMLElement>("button:enabled")?.focus();
+    if (left?.length) left[Math.min(index, left.length - 1)].querySelector<HTMLElement>("button:enabled")?.focus();
     else editor?.commands.focus();
   }, [handledCopy, busy, editor]);
   const importing = useRef(false);
@@ -726,9 +731,11 @@ export default function App({
         const first = copy.draft.document.schemaVersion === 1 ? excerpt(copy.draft).replace(/\s+/g, " ").trim().slice(0, 40) : "";
         const label = `recovery-${copy.token}`;
         // 사본을 처리하면 그 단추가 사라진다. 다음 사본이나 편집기로 초점을 옮겨 키보드로 이어 가게 한다.
-        const handle = (action: () => Promise<boolean>) => async () => {
+        const handle = (action: () => Promise<boolean>) => async (event: MouseEvent<HTMLButtonElement>) => {
+          const button = event.currentTarget;
+          let done = false;
           setBusy(true);
-          try { await action(); } finally { setHandledCopy(index); setBusy(false); }
+          try { done = await action(); } finally { setHandledCopy({ index, failed: done ? null : button }); setBusy(false); }
         };
         return <div className="notice recovery-notice" role="status" key={copy.token}>
           {/* 단추 이름은 사본마다 같으니 어느 사본인지 짧은 설명으로 잇는다. */}

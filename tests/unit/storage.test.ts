@@ -9,6 +9,7 @@ import {
   removeDraft,
   StorageConflict,
 } from "../../apps/client/src/storage";
+import { unreadableDrafts } from "../../apps/client/src/unreadableDrafts";
 
 describe("atomic browser draft storage", () => {
   it("lists metadata without retaining binaries and loads an individual draft's originals", async () => {
@@ -36,6 +37,31 @@ describe("atomic browser draft storage", () => {
         transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
       });
       expect((await loadDrafts(db, true)).map(item => item.document.documentId)).toEqual([good.document.documentId]);
+    } finally { db.close(); }
+  });
+  it("finds stored records the list isolates, without trash, new documents or changing them", async () => {
+    const db = await openStorage(crypto.randomUUID());
+    try {
+      await saveDraft(db, newDraft(), 0);
+      const all = () => new Promise<unknown[]>((resolve, reject) => {
+        const request = db.transaction("drafts").objectStore("drafts").getAll();
+        request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction("drafts", "readwrite"), store = transaction.objectStore("drafts");
+        const document = newDraft().document;
+        store.put({ document: { ...document, documentId: "a-no-binaries", title: "Lost photos" }, blobs: null });
+        store.put({ document: { documentId: "b-no-date", title: 7 }, blobs: {} });
+        store.put({ document: { documentId: "c-trash", trashedAt: "2026-01-01T00:00:00.000Z" }, blobs: {} });
+        store.put({ document: { documentId: "d-odd-trash", trashedAt: "someday" }, blobs: {} });
+        transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
+      });
+      const listed = await loadDrafts(db, true), before = await all();
+      expect(listed).toHaveLength(1);
+      const expected = [{ documentId: "a-no-binaries", title: "Lost photos" }, { documentId: "b-no-date", title: "" }, { documentId: "d-odd-trash", title: "" }];
+      expect(await unreadableDrafts(db, listed)).toEqual(expected);
+      expect(await unreadableDrafts(db, [])).toEqual(expected);
+      expect(await all()).toEqual(before);
     } finally { db.close(); }
   });
   it("keeps a blocked open pending and resolves when the request succeeds", async () => {

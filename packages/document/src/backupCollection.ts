@@ -12,11 +12,16 @@ export type BackupManifest = {
 
 export async function exportBackupCollection(repository: {
   list(): Promise<Draft[]>;
+  /** 저장되어 있지만 목록에 나오지 않는 글. 담지 못한 글로 기록한다. */
+  unreadable?(listed: Draft[]): Promise<{ documentId: string; title: string }[]>;
   load(draft: Draft): Promise<Draft>;
 }) {
   const archive = storedZip();
   const manifest: BackupManifest = { version: 1, createdAt: new Date().toISOString(), documents: [], skipped: [] };
-  for (const item of await repository.list()) {
+  const listed = await repository.list();
+  for (const item of await repository.unreadable?.(listed) ?? [])
+    manifest.skipped.push({ ...item, reason: "invalidDocument" });
+  for (const item of listed) {
     if (item.document.trashedAt !== undefined) continue;
     const { documentId, title } = item.document;
     try {

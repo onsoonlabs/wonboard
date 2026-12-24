@@ -272,3 +272,32 @@ test("formatting survives reload and preview shares the same rendering style", a
     "36px",
   );
 });
+
+test("all-document backup reports stored documents that cannot be opened", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Add title" }).fill("healthy");
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  await page.evaluate(async () => {
+    const url = "/apps/client/src/storage.ts", { openStorage } = await import(url), db: IDBDatabase = await openStorage();
+    const tx = db.transaction("drafts", "readwrite");
+    tx.objectStore("drafts").put({ document: { documentId: "no-photos", title: "broken photos", updatedAt: "2026-01-01", media: {} }, blobs: null });
+    tx.objectStore("drafts").put({ document: { documentId: "no-date", title: "broken date", media: {} }, blobs: {} });
+    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); });
+    db.close();
+  });
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("healthy");
+  await page.getByRole("button", { name: "Save to PC", exact: true }).click();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Back up all documents (.zip)", exact: true }).click();
+  const entries = unzipSync(new Uint8Array(await readFile((await (await downloading).path())!)));
+  const manifest = JSON.parse(strFromU8(entries["manifest.json"]!));
+  expect(manifest.documents.map((item: { title: string }) => item.title)).toEqual(["healthy"]);
+  expect(manifest.skipped).toEqual([
+    { documentId: "no-date", title: "broken date", reason: "invalidDocument" },
+    { documentId: "no-photos", title: "broken photos", reason: "invalidDocument" },
+  ]);
+  const notice = page.locator(".notice").filter({ hasText: "Backed up 1 documents." });
+  await expect(notice).toContainText("Could not include 2 documents.");
+  await page.screenshot({ path: testInfo.outputPath("backup-unreadable.png") });
+});

@@ -1,12 +1,15 @@
 import { withoutUnusedMedia, validateDocument, sha256, type Draft } from "@wonboard/document";
 import { loadDrafts, loadDraft, newestDraftFirst, openStorage, saveDraft, removeDraft, StorageConflict } from "./storage";
 import { openDesktopRepository } from "./desktopRepository";
+import { unreadableDrafts, type UnreadableDraft } from "./unreadableDrafts";
 
 // "extension" keeps the same IndexedDB storage as "local"; only the shell differs
 // (no login server, no logout, extension-specific storage wording).
 export type StorageMode = "local" | "sites" | "desktop" | "extension";
 export type DraftRepository = {
   list(): Promise<Draft[]>;
+  /** 저장되어 있지만 읽지 못해 목록에서 빠진 글. 전체 백업이 누락을 알리는 데 쓴다. */
+  unreadable?(listed: Draft[]): Promise<UnreadableDraft[]>;
   load(draft: Draft): Promise<Draft>;
   save(draft: Draft, revision: number): Promise<Draft>;
   remove(documentId: string, revision: number, options?: { withdrawPublications?: boolean; deletionIntent?: "manual" | "expired" }): Promise<void>;
@@ -31,7 +34,7 @@ export async function openDraftRepository(mode: StorageMode, onBlocked: () => vo
     let channel = mode === "extension" && typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("wonboard-drafts") : null;
     if (channel) channel.onmessage = () => onChanged?.();
-    return { list: () => loadDrafts(db, true), load: async draft => draft.document.revision === 0 ? draft : loadDraft(db, draft.document.documentId),
+    return { list: () => loadDrafts(db, true), unreadable: listed => unreadableDrafts(db, listed), load: async draft => draft.document.revision === 0 ? draft : loadDraft(db, draft.document.documentId),
       async save(draft, revision) {
         const result = await saveDraft(db, draft, revision);
         channel?.postMessage(null);

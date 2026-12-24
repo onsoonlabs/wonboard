@@ -421,19 +421,24 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     if (!saved && rollbackOnFailure && previous) select(previous, true);
     return saved;
   }
+  // 되살리지 못한 복구본은 다시 저장을 시도하지 않게 저장된 상태로 열리지만 저장소에는 없다.
+  const unsavedRecovery = (value: Draft) => frozen.current &&
+    (value.document.revision === 0 || recovery.some(copy => copy.documentId === value.document.documentId));
   async function backupAll() {
     const repository = db.current;
     if (!repository || disconnected.current) throw new Error("storageFailed");
-    // Include the editor's current, possibly unsaved version without requiring
-    // a successful save. Conflict copies likewise take precedence over disk.
+    // 저장하지 못한 내용만 저장소보다 우선한다. 저장이 끝난 글은 열려 있어도 저장소에서 다시 읽어야
+    // 다른 기기의 수정과 휴지통 이동이 백업에 반영된다. 손대지 않은 첫 빈 글도 담지 않는다.
     const selected = current.current;
     const overrides = new Map(conflicts.current);
-    if (selected) overrides.set(selected.document.documentId, selected);
+    if (selected && (change.current !== savedChange.current || unsavedRecovery(selected)))
+      overrides.set(selected.document.documentId, selected);
     return exportBackupCollection({
       async list() {
         const stored = await repository.list();
         return [...stored.filter(item => !overrides.has(item.document.documentId)), ...overrides.values()];
       },
+      unreadable: listed => repository.unreadable?.(listed) ?? Promise.resolve([]),
       load: item => overrides.has(item.document.documentId) ? Promise.resolve(item) : repository.load(item),
     });
   }

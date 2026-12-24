@@ -33,7 +33,7 @@ for (const [index, step] of steps.entries()) {
   if (stuck) {
     const title = step.querySelector("h2").textContent;
     const question = step.querySelector(".wq")?.textContent ?? "";
-    const body = `설치 마법사 단계: ${title}\n확인 질문: ${question}\n\n어떤 화면이 나왔는지, ChatGPT가 알려 준 안내나 오류를 적어 주세요.\n\n(연결 ID·이메일·사이트 주소는 지우고 올려 주세요.)\n`;
+    const body = `설치 마법사 단계: ${title}\n확인 질문: ${question}\n\n어떤 화면이 나왔는지, 실패한 명령과 오류에서 필요한 줄만 적어 주세요.\n\n(이 이슈는 누구나 볼 수 있습니다. 이름·이메일·연결 ID·사이트 주소·토큰·개인 폴더 경로는 지우고 올려 주세요.)\n`;
     stuck.href = `${issues}?title=${encodeURIComponent(`설치 마법사에서 막혔어요: ${title}`)}&body=${encodeURIComponent(body)}`;
     stuck.target = "_blank";
     stuck.rel = "noopener";

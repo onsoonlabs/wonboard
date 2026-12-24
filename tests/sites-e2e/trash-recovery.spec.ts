@@ -528,3 +528,37 @@ test("trash rows and photo confirmation dialogs fit Korean and English at deskto
   expect(measurements).toHaveLength(12);
   await testInfo.attach("trash-layout-measurements", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
 });
+test("a recovery copy whose body cannot be read still leaves the editor and its backup reachable", async ({ page, request }) => {
+  await seed(request);
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toContainText("Saved original");
+  await page.evaluate(async drafts => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    const { cacheRecovery } = await import(moduleUrl);
+    for (const document of drafts) await cacheRecovery({ document, blobs: {} });
+    // 시각이 망가진 사본도 버리지 않고 제목만 보여 준다.
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("wonboard-sites-recovery-v1");
+      open.onsuccess = () => {
+        const tx = open.result.transaction("copies", "readwrite"), store = tx.objectStore("copies"), all = store.getAll();
+        all.onsuccess = () => { for (const copy of all.result) if (copy.draft.document.title === "Future two") store.put({ ...copy, cachedAt: "broken" }); };
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, [
+    { ...newDraft("en").document, title: "Future one", schemaVersion: 2, content: { type: "doc", content: "A newer body" } },
+    { ...newDraft("en").document, title: "Future two", schemaVersion: 2, content: { type: "doc", content: [{ type: "text", text: "Unknown meaning" }] } },
+    { ...newDraft("en").document, title: "Readable copy", content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Readable body" }] }] } },
+  ]);
+  await page.reload();
+  const notice = (title: string) => page.locator(".recovery-notice").filter({ hasText: title });
+  await expect(page.locator(".recovery-notice")).toHaveCount(3);
+  await expect(notice("Readable copy")).toContainText("Readable body");
+  await expect(notice("Future two")).not.toContainText("Unknown meaning");
+  await expect(page.locator(".tiptap")).toContainText("Saved original");
+  const downloading = page.waitForEvent("download");
+  await notice("Future one").getByRole("button", { name: "Backup" }).click();
+  const zip = unzipSync(new Uint8Array(await readFile((await (await downloading).path())!)));
+  expect(JSON.parse(strFromU8(zip["document.json"])).content).toEqual({ type: "doc", content: "A newer body" });
+});

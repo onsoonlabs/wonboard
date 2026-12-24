@@ -13,7 +13,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -26,6 +26,18 @@ jobs:
       - run: pnpm test
       - run: pnpm build:site  # 소개 페이지 빌드와 설치 문장 대조 검사
       - run: pnpm build:desktop  # 데스크톱판 빌드. 설치 파일은 만들지 않는다
+      # 온라인판(Sites). 메모리 저장소와 시험 계정으로 저장·복구·공유·백업을 본다. 배포는 하지 않는다.
+      # 새 job은 필수 검사가 아니어서 깨져도 합쳐진다. 짧게 끝나는 이 job에서 돌린다.
+      - run: pnpm build:sites
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:sites --project=chromium
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sites-test-results
+          path: test-results/sites
+          if-no-files-found: ignore
+          retention-days: 7
 
   # 브라우저 시험. 시간을 줄이려고 Chromium 하나만 돈다. Firefox·WebKit은 로컬에서 돌린다.
   e2e:

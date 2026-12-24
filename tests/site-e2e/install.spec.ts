@@ -53,6 +53,7 @@ test("help toggles in place and links to the current question", async ({ page })
   expect(issue.origin + issue.pathname).toBe("https://github.com/onsoonlabs/wonboard/issues/new");
   expect(issue.searchParams.get("title")).toContain(await step.locator("h2").innerText());
   expect(issue.searchParams.get("body")).toContain(await step.locator(".wq").innerText());
+  expect(issue.searchParams.get("body")).toMatch(/누구나 볼 수 있습니다.*이메일.*사이트 주소.*토큰/);
   const no = step.locator("[data-no]");
   await expect(step.locator(".whelp")).toBeHidden();
   for (const expanded of [true, false]) {
@@ -61,6 +62,14 @@ test("help toggles in place and links to the current question", async ({ page })
     await expect(step.locator(".whelp")).toBeVisible({ visible: expanded });
     await expectStep(page, 2);
   }
+});
+
+test("the ZIP fallback is offered only when the code cannot be fetched", async ({ page }) => {
+  await openStep(page, 3);
+  const help = page.locator("#step-3-help");
+  await page.locator('[data-step="3"] [data-no]').click();
+  await expect(help.locator("li").filter({ hasText: "도구가 없다고 한다" })).toContainText("내려받지 마세요");
+  await expect(help.locator("li").filter({ hasText: "GitHub에서 코드를 받지 못한다" })).toContainText(/v\d\S* ZIP을 내려받아/);
 });
 
 async function copyPrompt(page: Page, denied: boolean) {

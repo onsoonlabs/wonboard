@@ -443,21 +443,29 @@ export function WonboardEditor(props: WonboardEditorProps) {
           return true;
         },
       },
+      // 단축키와 오른쪽 클릭 메뉴가 모두 지나는 자리에서 센다. 코드 블록과 서식 없이
+      // 붙이기는 글자 쪽을 지난다.
+      transformPastedHTML: (html) => {
+        pastedCount.current = countMissingImages(pastedImages(html), latest.current.media);
+        return html;
+      },
+      transformPastedText: (text) => {
+        pastedCount.current = 0;
+        return text;
+      },
       handlePaste: (view, event) => {
         const current = latest.current;
         if (current.readOnly) return true;
-        const code = view.state.selection.$from.parent.type.spec.code;
-        const html = event.clipboardData?.getData("text/html");
-        pastedCount.current = html && !code ? countMissingImages(pastedImages(html), current.media) : 0;
         const files = Array.from(event.clipboardData?.files ?? []);
         if (!files.length) {
           // 서식 있는 HTML은 그대로 붙이고, 마크다운으로 쓴 글자만 서식으로 바꾼다.
           const text = event.clipboardData?.getData("text/plain") ?? "";
-          if (event.clipboardData?.types.includes("text/html") || code || !looksLikeMarkdown(text))
+          if (event.clipboardData?.types.includes("text/html") || view.state.selection.$from.parent.type.spec.code || !looksLikeMarkdown(text))
             return false;
           return view.pasteHTML(markdownToHtml(text));
         }
-        void current.onImages(files, view.state.selection.from, editor!, pastedCount.current);
+        void current.onImages(files, view.state.selection.from, editor!,
+          event.clipboardData?.types.includes("text/html") ? pastedCount.current : 0);
         return true;
       },
       handleDrop: (view, event) => {

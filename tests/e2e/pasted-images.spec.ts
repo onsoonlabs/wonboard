@@ -67,7 +67,7 @@ test("HTML과 함께 넣은 파일과 이 초안에서 복사한 사진은 빠�
 });
 
 test("코드 블록에는 글자만 붙인다", async ({ page }) => {
-  await page.locator(".writing-block").selectOption("codeBlock");
+  await page.locator(".writing-block").first().selectOption("codeBlock");
   await paste(page, "<p>코드<img></p>", "코드");
   await expect(body(page).locator("pre")).toHaveText("코드");
   await expect(notice(page)).toHaveCount(0);
@@ -77,4 +77,15 @@ test("목록 시작 번호 한도를 넘어 거부된 글에는 알리지 않는
   await paste(page, '<p>한도 초과<img></p><ol start="100001"><li>항목</li></ol><p>끝</p>');
   await expect(body(page)).not.toContainText("한도 초과");
   await expect(notice(page)).toHaveCount(0);
+});
+
+test("오른쪽 클릭 메뉴로 붙여도 빠진 사진을 알린다", async ({ page }) => {
+  await page.evaluate(() => {
+    const html = new Blob(["<p>메뉴 글<img><img></p>"], { type: "text/html" });
+    navigator.clipboard.read = async () => [new ClipboardItem({ "text/html": html })];
+  });
+  await body(page).click({ button: "right" });
+  await page.locator(".edit-menu").getByRole("menuitem", { name: "Paste", exact: true }).click();
+  await expect(body(page)).toContainText("메뉴 글");
+  await expect(notice(page)).toContainText("2 images");
 });

@@ -58,6 +58,7 @@ export interface WonboardEditorProps {
   content: ContentNode;
   defaultFont?: FontId;
   title: string;
+  autoFocusTitle?: boolean;
   locale: Locale;
   documentLocale: Locale;
   mediaUrls: Record<string, string>;
@@ -562,6 +563,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
             <BlockHandle editor={editor} locale={props.locale} page={page} />
             <textarea
               ref={title}
+              autoFocus={props.autoFocusTitle}
               className="document-title"
               rows={1}
               maxLength={limits.title}

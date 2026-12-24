@@ -698,6 +698,10 @@ export default function App({
             locale={locale}
             busy={busy}
             canTrash={canTrash}
+            onDuplicate={!busy && writer.canDuplicate ? async () => {
+              if (await writer.duplicate() && window.matchMedia("(max-width: 899px)").matches)
+                setLibrary(false);
+            } : undefined}
             onTrash={value => void requestTrash("move", value)}
             onUntrash={async value => { if (await writer.restoreFromTrash(value)) setTrashUndo(null); }}
             onRemove={value => void requestTrash("remove", value)}
@@ -750,6 +754,7 @@ export default function App({
         ) : (
           <WonboardEditor
             key={`${draft.document.documentId}:${writer.selectionVersion}`}
+            autoFocusTitle={writer.focusTitle}
             content={draft.document.content}
             defaultFont={draft.document.defaultFont}
             title={content}

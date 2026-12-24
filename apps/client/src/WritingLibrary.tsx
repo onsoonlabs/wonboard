@@ -13,6 +13,7 @@ export function WritingLibrary({
   busy,
   onSelect,
   onCreate,
+  onDuplicate,
   onClose,
   onRestore,
   onFiles, trashFilter, onTrashFilter, fileTrash,
@@ -28,6 +29,7 @@ export function WritingLibrary({
   clockNow?(): number;
   onSelect(draft: Draft): Promise<void>;
   onCreate(): void;
+  onDuplicate?(): void;
   onClose(): void;
   onRestore(): void;
   onFiles?(): void;
@@ -143,8 +145,13 @@ export function WritingLibrary({
               {match ? <>{before}<mark>{match}</mark>{after}</> : excerpt(d) || t("emptyExcerpt")}
             </span>
           </button>
-          {d.document.documentId === draft.document.documentId && <div className="document-row-actions">
-            <button className="icon-button" aria-label={t("moveToTrash")} disabled={busy || !canTrash} onClick={() => onTrash(d)}><Icon name="trash" /></button>
+          {d.document.documentId === draft.document.documentId && <div className="document-row-tools">
+            <button className="icon-button" aria-label={t("duplicatePost")} title={t("duplicatePost")} disabled={busy || !onDuplicate} onClick={onDuplicate}>
+              <Icon name="duplicate" />
+            </button>
+            <div className="document-row-actions">
+              <button className="icon-button" aria-label={t("moveToTrash")} disabled={busy || !canTrash} onClick={() => onTrash(d)}><Icon name="trash" /></button>
+            </div>
           </div>}
           </Fragment>
         ))}

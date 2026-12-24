@@ -74,6 +74,8 @@ export const en = {
 
   trashBack: "Back to my writing",
   trash: "Trash",
+  duplicatePost: "Duplicate post",
+  duplicateTitle: "{{title}} copy",
   moveToTrash: "Move to trash",
   restoreFromTrash: "Restore document",
   permanentlyDelete: "Delete permanently now",
@@ -532,6 +534,8 @@ export const ko: Record<MessageKey, string> = {
 
   trashBack: "내 글",
   trash: "휴지통",
+  duplicatePost: "글 복제",
+  duplicateTitle: "{{title}} 사본",
   moveToTrash: "휴지통으로 이동",
   restoreFromTrash: "복원",
   permanentlyDelete: "지금 영구 삭제",

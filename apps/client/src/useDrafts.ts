@@ -9,6 +9,7 @@ import {
 } from "@wonboard/document";
 import { cacheRecovery, listRecovery, discardRecovery, recoveryMode, type RecoveryCopy } from "./recoveryCache";
 import { trashExpired, latestActiveDraft, recoveredDraft } from "./trash";
+import { duplicateDraft } from "./duplicateDraft";
 import { StorageConflict, newestDraftFirst } from "./storage";
 import { openDraftRepository, type DraftRepository, type StorageMode } from "./draftRepository";
 import { listUnexpiredDrafts, reconcileDraft } from "./draftReconciliation";
@@ -34,7 +35,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const localeRef = useRef(locale);
   localeRef.current = locale;
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [selectionVersion, setSelectionVersion] = useState(0);
+  const [selection, setSelection] = useState({ version: 0, focusTitle: false });
   const [list, setList] = useState<Draft[]>([]);
   const listRef = useRef<Draft[]>([]);
   const listVersion = useRef(0);
@@ -61,6 +62,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const change = useRef(0);
   const savedChange = useRef(-1);
   const composing = useRef(false);
+  const [isComposing, setIsComposing] = useState(false);
+  function setComposition(active: boolean) {
+    composing.current = active;
+    setIsComposing(active);
+  }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deadline = useRef<ReturnType<typeof setTimeout> | null>(null);
   function cancelSchedule() {
@@ -79,11 +85,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     return [...conflicts.current.values(), ...items.filter(item => !conflicts.current.has(item.document.documentId))];
   }
 
-  function select(value: Draft, clean = false) {
-    setSelectionVersion(version => version + 1);
+  function select(value: Draft, clean = false, focusTitle = false) {
+    setSelection(previous => ({ version: previous.version + 1, focusTitle }));
     cancelSchedule();
     value = conflicts.current.get(value.document.documentId) ?? value;
-    composing.current = false;
+    setComposition(false);
     change.current = 0;
     savedChange.current = clean || value.document.revision > 0 ? 0 : -1;
     let validationError = "";
@@ -283,7 +289,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
             ),
           ]);
           // The editor unmounts on conflict and may never emit compositionend.
-          composing.current = false;
+          setComposition(false);
           frozen.current = true;
           setReadOnly(true);
           setError("storageConflict");
@@ -329,7 +335,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     };
     change.current++;
     setDraft(current.current);
-    setStatus("unsaved");
+    if (!running.current) setStatus("unsaved");
     schedule();
   }
   useEffect(() => {
@@ -459,6 +465,25 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       return null;
     } finally { operating.current = false; setMutating(false); }
   }
+  const canDuplicate = !readOnly && !recovery.length && !mutating && !isComposing && status !== "saving";
+  async function duplicate() {
+    if (!canDuplicate || !current.current || !db.current || frozen.current || running.current ||
+        operating.current || composing.current) return null;
+    // 처음 연 빈 초안도 복제할 때는 원본부터 목록에 남긴다.
+    if (current.current.document.revision === 0 && savedChange.current === change.current) update({});
+    return withMutation(async () => {
+      const repository = db.current!;
+      const saved = await repository.save(duplicateDraft(current.current!, locale), 0);
+      if (db.current !== repository) return null;
+      publishList(items => [saved, ...items]);
+      select(saved, true, true);
+      return saved;
+    }, e => {
+      // 새 문서의 충돌로 원본까지 읽기 전용으로 바꾸지 않는다.
+      setError(e instanceof Error && e.message === "missingMedia" ? "missingMedia" : "storageFailed");
+      setStatus("error");
+    });
+  }
   async function saveConflictCopy() {
     const copy = current.current;
     if (!copy || !conflicts.current.has(copy.document.documentId)) return;
@@ -558,7 +583,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     draft,
     list,
     mutating,
-    recovery, recoverCopy, discardCopy, selectionVersion,
+    recovery, recoverCopy, discardCopy, selectionVersion: selection.version, focusTitle: selection.focusTitle,
+    canDuplicate, duplicate,
     moveToTrash,
     restoreFromTrash,
     permanentlyRemove,
@@ -577,7 +603,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     backupAll,
     content: (content: ContentNode) => update({ content }),
     composition: (active: boolean) => {
-      composing.current = active;
+      setComposition(active);
       if (!active && savedChange.current !== change.current) schedule();
     },
     snapshot: () => current.current,

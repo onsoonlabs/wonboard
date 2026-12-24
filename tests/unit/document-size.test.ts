@@ -115,6 +115,10 @@ it("편집기가 받는 가장 큰 글이 저장소가 받는 가장 큰 글과 
     const state = EditorState.create({ doc: schema.node("doc", null, content), plugins: [documentSizeLimit(() => base, () => {})] as unknown as Plugin[] });
     expect(state.applyTransaction(state.tr.insert(state.doc.content.size, fill(length))).transactions).toHaveLength(allowed ? 1 : 0);
   }
+  // 8판에서 9판을 저장하는 동안 친 글은 10판으로 저장된다. 늘어날 한 자리도 미리 센다.
+  const saving = EditorState.create({ doc: schema.node("doc", null, content), plugins: [documentSizeLimit(() => ({ ...base, revision: 8 }), () => {})] as unknown as Plugin[] });
+  expect(saving.applyTransaction(saving.tr.insert(saving.doc.content.size, fill(last))).transactions).toHaveLength(1);
+  expect(saving.applyTransaction(saving.tr.insert(saving.doc.content.size, fill(last + 1))).transactions).toHaveLength(0);
 });
 
 it("무작위 글에서 센 크기가 실제로 저장할 JSON과 같고, 어림은 그보다 작지 않다", () => {

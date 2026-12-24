@@ -17,6 +17,7 @@ import {
   imageMime,
   type Locale,
   type Draft,
+  type WriterDocument,
 } from "@wonboard/document";
 import { translator, en, type MessageKey } from "@wonboard/locales";
 import { useDrafts } from "./useDrafts";
@@ -24,7 +25,6 @@ import {
   importImages,
   createMediaNode,
   insertImagesWhenAccepted,
-  requireRoom,
   verifyDecodedImage,
 } from "./media";
 import { AttachmentsPanel } from "./AttachmentsPanel";
@@ -174,6 +174,13 @@ export default function App({
     fileTarget.current = null;
     setFilePanel(null);
   }
+  // 첨부는 본문에 먼저 들어가고 그 정보는 뒤에 더해진다. 넣는 동안은 새 정보까지 더한 글로 저장 한도를 잰다.
+  const inserting = useRef<{ document: WriterDocument; limited: boolean } | null>(null);
+  function insertWithin(document: WriterDocument, insert: () => boolean) {
+    const attempt = inserting.current = { document, limited: false };
+    try { if (!insert()) throw new Error(attempt.limited ? "documentLimit" : "imageInsertFailed"); }
+    finally { inserting.current = null; }
+  }
   async function insertLibraryFiles(ids: string[], filesToInsert: LibraryFile[]) {
     const target = fileTarget.current;
     if (!target || !fileLibrary || writerState.current.readOnly || writerState.current.recovery.length || !target.editor.isEditable) throw new Error("fileInsertChanged");
@@ -213,10 +220,8 @@ export default function App({
     }
     if (writer.snapshot()?.document.documentId !== target.documentId || target.editor.isDestroyed || !target.editor.isEditable || writerState.current.readOnly || writerState.current.recovery.length) throw new Error("fileInsertChanged");
     validateDocument({ ...snapshot.document, files, media });
-    requireRoom({ ...snapshot.document, files, media }, content);
     if (!target.selection.restore()) throw new Error("fileInsertChanged");
-    const accepted = insertAttachmentContent(target.editor, content);
-    if (!accepted) throw new Error("imageInsertFailed");
+    insertWithin({ ...snapshot.document, files, media }, () => insertAttachmentContent(target.editor, content));
     const nextContent = target.editor.getJSON() as ContentNode;
     const inserted = new Set([...referencedFileIds(nextContent), ...attachmentNodes(nextContent).filter(node => node.type === "media").map(node => String(node.attrs?.mediaId))]);
     if (!ids.every(id => inserted.has(id))) throw new Error("imageInsertFailed");
@@ -401,13 +406,8 @@ export default function App({
         media[item.media.id] = item.media;
         blobs[item.media.id] = item.blob;
       }
-      requireRoom({ ...snapshot.document, media }, imported.map(item => createMediaNode(item.media)));
-      if (
-        !insertImagesWhenAccepted(instance, position, imported, () =>
-          writer.update({ media }, blobs), command,
-        )
-      )
-        throw new Error("imageInsertFailed");
+      insertWithin({ ...snapshot.document, media }, () =>
+        insertImagesWhenAccepted(instance, position, imported, () => writer.update({ media }, blobs), command));
       if (pastedCount !== undefined) setMissingImages(Math.max(0, pastedCount - imported.length));
       if (library?.failure) report(library.failure);
       else setNotice("");
@@ -795,7 +795,7 @@ export default function App({
             key={`${draft.document.documentId}:${writer.selectionVersion}`}
             autoFocusTitle={writer.focusTitle}
             content={draft.document.content}
-            document={draft.document}
+            savedWith={() => inserting.current?.document ?? draft.document}
             defaultFont={draft.document.defaultFont}
             title={content}
             locale={locale}
@@ -811,7 +811,7 @@ export default function App({
             onChange={writer.content}
             onImages={images}
             onMissingImages={setMissingImages}
-            onLimit={() => setNotice("documentLimit")}
+            onLimit={() => { if (inserting.current) inserting.current.limited = true; setNotice("documentLimit"); }}
             onReady={setEditor}
             onCloseInspector={() => setInspector(false)}
             onCloseInsert={() => setInsert(false)}

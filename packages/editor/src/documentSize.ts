@@ -39,8 +39,8 @@ export function documentSizeLimit(document: () => { title: string; revision?: nu
       // 흔한 글은 어림으로도 한도의 절반에 못 미친다. 나머지 절반은 제목과 사진 정보에 넉넉하다.
       if (!transaction.docChanged || roughBytes(transaction.doc) < limits.documentBytes / 2) return true;
       const current = document(), next = jsonBytes(transaction.doc);
-      // 저장할 때 판 번호가 하나 오른다. 본문 자리의 0 한 글자를 본문의 크기로 바꾼다.
-      const rest = bytes({ ...current, revision: (current.revision ?? 0) + 1, content: 0 }) - 1;
+      // 저장할 때 판 번호가 하나 오른다. 지금 저장 중인 것이 있으면 그 다음 판에 담기니 둘을 더한다. 본문 자리의 0 한 글자를 본문의 크기로 바꾼다.
+      const rest = bytes({ ...current, revision: (current.revision ?? 0) + 2, content: 0 }) - 1;
       if (rest + next <= limits.documentBytes || next <= jsonBytes(state.doc)) return true;
       onLimit();
       return false;

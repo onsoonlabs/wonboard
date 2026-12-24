@@ -61,7 +61,7 @@ export { Icon };
 export interface WonboardEditorProps {
   content: ContentNode;
   /** 본문과 함께 저장할 글. 저장 한도를 셀 때 제목과 사진 정보를 본다. */
-  document?: WriterDocument;
+  savedWith?(): WriterDocument;
   defaultFont?: FontId;
   title: string;
   autoFocusTitle?: boolean;
@@ -341,7 +341,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
       Extension.create({
         name: "wonboardDocumentSize",
         addProseMirrorPlugins: () => [documentSizeLimit(
-          () => latest.current.document ?? { title: latest.current.title, media: latest.current.media, files: latest.current.files }, () => latest.current.onLimit?.())],
+          () => latest.current.savedWith?.() ?? { title: latest.current.title, media: latest.current.media, files: latest.current.files }, () => latest.current.onLimit?.())],
       }),
       Placeholder.configure({
         placeholder: () => translator(latest.current.locale)("placeholder"),

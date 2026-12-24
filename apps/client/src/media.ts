@@ -3,11 +3,9 @@ import {
   DocumentError,
   inspectImageBytes,
   limits,
-  serializeDocument,
   sha256,
   type ContentNode,
   type Media,
-  type WriterDocument,
 } from "@wonboard/document";
 
 export type ImportedImage = { media: Media; blob: Blob };
@@ -58,14 +56,6 @@ export function insertImagesWhenAccepted(
   if (!imported.every((item) => inserted.has(item.media.id))) return false;
   commit();
   return true;
-}
-
-/** 새 첨부 정보까지 더해 저장할 수 없는 크기가 되면 넣기 전에 알린다. 편집기는 아직 없는 첨부의 정보를 세지 못한다. */
-export function requireRoom(document: WriterDocument, added: ContentNode[]) {
-  try {
-    serializeDocument({ ...document, revision: document.revision + 1,
-      content: { ...document.content, content: [...document.content.content ?? [], ...added] } });
-  } catch { throw new Error("documentLimit"); }
 }
 
 export async function importImages(

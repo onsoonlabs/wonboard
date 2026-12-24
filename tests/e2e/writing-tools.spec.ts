@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures";
+import { syntheticPng } from "../helpers/sites-runtime";
 
 test("replace all preserves combining marks and following text and undoes in one step", async ({ page }) => {
   await page.goto("/");
@@ -219,4 +220,33 @@ test("a paste too large to save is refused with a reason, and the text before it
   await page.keyboard.type(" and after");
   await expect(editor).toHaveText("Before the paste and after");
   await expect(page.locator(".save-state")).toHaveText(/^Saved /);
+});
+
+test("a photo that would no longer fit in a full document is refused with a reason", async ({ page }) => {
+  test.slow();
+  await page.goto("/");
+  const editor = page.locator(".tiptap"), notice = page.getByRole("status").filter({ hasText: "too large to save" });
+  await editor.fill("Before the photo");
+  // 거절될 때까지 점점 짧은 링크를 붙여 한도 바로 아래까지 채운다.
+  const paragraphs = await editor.evaluate(node => {
+    const paste = (count: number, length: number) => {
+      const before = node.childElementCount, data = new DataTransfer(), title = "가".repeat(length);
+      data.setData("text/html", Array.from({ length: count }, () => `<p><a href="https://example.org/" title="${title}">가</a></p>`).join("") + "<p>끝</p>");
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: data });
+      node.dispatchEvent(event);
+      return node.childElementCount > before;
+    };
+    paste(3570, 3000);
+    for (const length of [3000, 1000, 300, 100, 30, 10, 1]) while (paste(1, length));
+    return node.childElementCount;
+  });
+  expect(paragraphs).toBeGreaterThan(3570);
+  await page.getByRole("button", { name: "Close" }).first().click();
+  await expect(notice).toHaveCount(0);
+  await page.locator('.visually-hidden[type=file][accept="image/png,image/jpeg"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(syntheticPng) });
+  await expect(notice).toBeVisible();
+  await expect(editor.locator(".wb-media")).toHaveCount(0);
+  await expect(editor.locator(":scope > *")).toHaveCount(paragraphs);
+  await expect(page.locator(".save-state")).toHaveText(/^Saved /, { timeout: 20000 });
 });

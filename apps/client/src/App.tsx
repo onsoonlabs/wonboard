@@ -88,7 +88,15 @@ export default function App({
       window.removeEventListener("drop", drop);
     };
   }, []);
-  const [publication, setPublication] = useState(false);
+  // 공개 동의는 창을 열 때의 글에만 유효하다. 다른 기기의 변경으로 글이 바뀌면 창과 동의를 함께 버린다.
+  const [publication, setPublication] = useState<{ documentId: string; selectionVersion: number } | null>(null);
+  const publicationCurrent = publication !== null && publication.selectionVersion === writer.selectionVersion &&
+    publication.documentId === writer.draft?.document.documentId;
+  useEffect(() => {
+    if (!publication || publicationCurrent) return;
+    setPublication(null);
+    setNotice("shareTargetChanged");
+  }, [publication, publicationCurrent]);
   const [editor, setEditor] = useState<EditorHandle | null>(null);
   const [fileLibrary, setFileLibrary] = useState<FileLibrary | null>(null);
   const [trashFilter, setTrashFilter] = useState<"documents" | "files" | null>(null);
@@ -632,7 +640,7 @@ export default function App({
           </button>
           {/* Sites는 공유 링크를 만들고, 확장에서는 게시판으로 옮길 순서를 보여 준다. */}
           <button className="publish-button" disabled={(storageMode === "sites" || storageMode === "extension") && (busy || writer.readOnly || writer.recovery.length > 0)}
-            onClick={() => storageMode === "sites" ? setPublication(true) : storageMode === "extension" ? setBoard(writer.snapshot()) : setNotice("shareOnSites")}>
+            onClick={() => storageMode === "sites" ? setPublication({ documentId: draft.document.documentId, selectionVersion: writer.selectionVersion }) : storageMode === "extension" ? setBoard(writer.snapshot()) : setNotice("shareOnSites")}>
             {t("share")}
           </button>
           <button className="pc-save-button" aria-expanded={pcSave}
@@ -896,9 +904,11 @@ export default function App({
           if (writerState.current.recovery.length || writerState.current.readOnly) return false;
           return id === writer.snapshot()?.document.documentId ? writer.save() : true;
         }} /> : null}
-      {publication && <PublicationPanel locale={locale} documentId={draft.document.documentId}
-        canPublish={() => !writerState.current.readOnly && writerState.current.recovery.length === 0}
-        save={writer.save} snapshot={writer.snapshot} onBusy={setBusy} onClose={() => setPublication(false)} />}
+      {publication && publicationCurrent && <PublicationPanel locale={locale} documentId={publication.documentId}
+        canPublish={() => !writerState.current.readOnly && writerState.current.recovery.length === 0 &&
+          writerState.current.selectionVersion === publication.selectionVersion &&
+          writer.snapshot()?.document.documentId === publication.documentId}
+        save={writer.save} snapshot={writer.snapshot} onBusy={setBusy} onClose={() => setPublication(null)} />}
       {preview ? (
         <div
           className="preview-overlay"

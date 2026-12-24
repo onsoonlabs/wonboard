@@ -75,6 +75,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     timer.current = deadline.current = null;
   }
   const running = useRef<Promise<boolean> | null>(null);
+  const recoveryWrite = useRef<{ draft: Draft; token: Promise<string> } | null>(null);
+  const recoveryFailed = useRef(false);
   const frozen = useRef(false);
   const disconnected = useRef(false);
   const conflicts = useRef(new Map<string, Draft>());
@@ -232,6 +234,20 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     };
   }, []);
 
+  // 서버 저장이 늦거나 실패해도 최신 편집분이 브라우저에 남도록 복구본은 저장과 따로 쓴다.
+  // 같은 초안을 다시 부르면 이미 쓴 복구본의 토큰을 돌려줘, 저장이 끝난 뒤 그 복구본만 지울 수 있다.
+  const keepRecovery = useCallback((value: Draft) => {
+    if (recoveryWrite.current?.draft !== value) {
+      const write = { draft: value, token: cacheRecovery(value) };
+      recoveryWrite.current = write;
+      write.token.then(() => { if (recoveryWrite.current === write) recoveryFailed.current = false; }, () => {
+        if (recoveryWrite.current !== write) return;
+        recoveryWrite.current = null;
+        recoveryFailed.current = true;
+      });
+    }
+    return recoveryWrite.current!.token;
+  }, []);
   const save = useCallback(async (checkpoint = false): Promise<boolean> => {
     if (running.current) {
       const ok = await running.current;
@@ -248,11 +264,9 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     const sequence = change.current;
     setStatus("saving");
     let cacheToken: string | undefined;
-    let cacheFailed = false;
     const task = (async () => {
       if (storageMode === "sites") {
-        try { cacheToken = await cacheRecovery(snapshot); }
-        catch { cacheFailed = true; }
+        cacheToken = await keepRecovery(snapshot).catch(() => undefined);
       }
       return db.current!.save(snapshot, snapshot.document.revision);
     })()
@@ -301,7 +315,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           setError(
             e instanceof Error && e.message === "missingMedia"
               ? "missingMedia"
-              : cacheFailed ? "recoverySaveFailed" : "storageFailed",
+              : recoveryFailed.current ? "recoverySaveFailed" : "storageFailed",
           );
         }
         setStatus("error");
@@ -313,6 +327,13 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     running.current = task;
     return task;
   }, []);
+  const keepUnsaved = () => {
+    if (current.current && savedChange.current !== change.current)
+      void keepRecovery(current.current).catch(() => {
+        // 저장이 끝난 뒤에야 복구본 쓰기가 실패하면 화면의 저장 오류를 더 정확한 안내로 바꾼다.
+        setError(previous => previous === "storageFailed" ? "recoverySaveFailed" : previous);
+      });
+  };
   const schedule = () => {
     if (timer.current) clearTimeout(timer.current);
     if (storageMode !== "sites" && !deadline.current) {
@@ -321,7 +342,10 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         void save(true);
       }, 3000);
     }
-    if (!composing.current) timer.current = setTimeout(() => void save(), 350);
+    if (!composing.current) timer.current = setTimeout(() => {
+      if (storageMode === "sites") keepUnsaved();
+      void save();
+    }, 350);
   };
   function update(patch: Partial<Draft["document"]>, blobs?: Draft["blobs"]) {
     if (!current.current || frozen.current || operating.current || recovery.length > 0) return;
@@ -351,7 +375,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     };
     const persist = () => {
       if (!current.current || savedChange.current === change.current) return;
-      if (storageMode === "sites") void cacheRecovery(current.current).catch(() => {});
+      if (storageMode === "sites") keepUnsaved();
       else void save(true);
     };
     const hidden = () => { if (document.visibilityState === "hidden") persist(); };

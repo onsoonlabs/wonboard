@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { unzipSync } from "../../packages/document/node_modules/fflate/esm/index.mjs";
 import { openEditor, test } from "./fixture";
 
-async function openBoard(context: BrowserContext) {
+async function openBoard(context: BrowserContext, allowed: string[]) {
+  allowed.push("https://board.test/");
   const board = await context.newPage();
-  await board.route("https://board.test/**", route => route.fulfill({
+  await board.route("https://board.test/", route => route.fulfill({
     contentType: "text/html", body: '<div contenteditable="true"></div>',
   }));
   await board.goto("https://board.test/");
@@ -25,7 +26,7 @@ async function openBoard(context: BrowserContext) {
   };
 }
 
-test("paste formatting or plain text from a narrow side panel", async ({ extension: { context, id } }) => {
+test("paste formatting or plain text from a narrow side panel", async ({ extension: { context, id, allowed } }) => {
   const page = await openEditor(context, id, "?view=panel", 360);
   const editor = page.locator(".tiptap");
   await editor.click();
@@ -52,7 +53,7 @@ test("paste formatting or plain text from a narrow side panel", async ({ extensi
       expect(rect.x + rect.width).toBeLessThanOrEqual(Math.min(width, box.x + box.width));
     }
   }
-  const paste = await openBoard(context);
+  const paste = await openBoard(context, allowed);
   await page.bringToFront();
   await formatted.click();
   await expect(row.getByRole("status")).toHaveText("Copied.");
@@ -74,7 +75,7 @@ test("paste formatting or plain text from a narrow side panel", async ({ extensi
   await expect(text.locator("strong, h2, h3, a, table")).toHaveCount(0);
 });
 
-test("transfer text, a photo and more text to another origin", async ({ extension: { context, id } }) => {
+test("transfer text, a photo and more text to another origin", async ({ extension: { context, id, allowed } }) => {
   const page = await openEditor(context, id);
   await page.getByRole("textbox", { name: "Add title" }).fill("Garden");
   const editor = page.locator(".tiptap");
@@ -98,7 +99,7 @@ test("transfer text, a photo and more text to another origin", async ({ extensio
   await expect(rows.nth(1)).toContainText("Before the photo");
   await expect(rows.last()).toContainText("After the photo");
 
-  const paste = await openBoard(context);
+  const paste = await openBoard(context, allowed);
   await page.bringToFront();
   await rows.first().getByRole("button").click();
   await expect(rows.first().getByRole("status")).toHaveText("Copied.");
@@ -193,7 +194,7 @@ async function largePhotos(page: Page) {
   ];
 }
 
-test("resize a portrait for download and paste it as PNG", async ({ extension: { context, id } }) => {
+test("resize a portrait for download and paste it as PNG", async ({ extension: { context, id, allowed } }) => {
   const page = await openEditor(context, id);
   const [portrait] = await largePhotos(page);
   await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles(portrait);
@@ -208,7 +209,7 @@ test("resize a portrait for download and paste it as PNG", async ({ extension: {
   expect(jpeg.includes("Exif")).toBe(false);
   expect(await dimensions(page, jpeg)).toEqual([1024, 2048]);
 
-  const paste = await openBoard(context);
+  const paste = await openBoard(context, allowed);
   await page.bringToFront();
   await size.selectOption({ label: "1280 px long edge" });
   await dialog.getByRole("button", { name: "Copy photo" }).click();

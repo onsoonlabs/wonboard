@@ -28,7 +28,7 @@ Clicking the toolbar button opens the editor in Chrome's side panel, so the user
 
 「No, I am not using remote code」를 고른다.
 
-근거: 모든 스크립트는 ZIP 안에 들어 있고, 빌드(`scripts/build-extension.mjs`)가 원격 스크립트와 인라인 스크립트가 있으면 실패한다. 확장 e2e는 시작부터 끝까지 확장 밖으로 나가는 요청이 0건인 것을 확인한다.
+근거: 모든 스크립트는 ZIP 안에 들어 있고, 빌드(`scripts/build-extension.mjs`)가 원격 스크립트와 인라인 스크립트가 있으면 실패한다. 확장 e2e는 모든 시험에서 확장 밖으로 나가는 요청을 막고, 하나라도 있으면 실패한다. 예외는 사용자가 「영상 열기」를 눌러 새 탭으로 여는 영상 주소와, 붙여넣기를 시험하려고 따로 연 모의 게시판 페이지뿐이다.
 
 심사에서 매니페스트의 `sandbox` 항목과 `'unsafe-eval'`을 물으면 아래 영어 문장으로 답한다. 처음부터 「Test instructions」 탭에 넣어 두어도 된다.
 

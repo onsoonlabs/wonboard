@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import { prepareTextSearch } from "@wonboard/document";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -8,50 +9,11 @@ export type Match = { from: number; to: number };
 type FindState = { query: string; current: number; matches: Match[]; decorations: DecorationSet };
 export const findKey = new PluginKey<FindState>("wonboardFind");
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-// 그리스어 σ는 단어 끝에서만 ς로 쓰니 같은 글자로 본다.
-const searchValue = (nfc: string) => nfc.toLowerCase().replaceAll("ς", "σ");
-// 소문자로 바꾸면 길이가 달라지는 글자(İ)는 그대로 두고 나머지는 대소문자를 무시한다.
-const fold = (text: string) => Array.from(text, char =>
-  char.toLowerCase().length === char.length ? searchValue(char) : char).join("");
-
-// NFC로 합쳐지거나 소문자로 바꾸며 길이가 달라져도, 한 글자의 양 끝만 원문 위치로 돌려놓는다.
-function boundaries(text: string, nfc: string, value: string) {
-  const offsets: number[] = [];
-  const lowerChangesLength = nfc.length !== value.length;
-  const sameOffsets = text === nfc && !lowerChangesLength;
-  let offset = 0;
-  for (const { segment, index } of graphemes.segment(text)) {
-    offsets[sameOffsets ? index : offset] = index;
-    if (!sameOffsets) {
-      const normalized = segment.normalize("NFC");
-      offset += lowerChangesLength ? normalized.toLowerCase().length : normalized.length;
-    }
-  }
-  offsets[value.length] = text.length;
-  return offsets;
-}
-
 export function findMatches(doc: ProseMirrorNode, query: string): Match[] {
   if (!query) return [];
-  const nfcQuery = query.normalize("NFC"), needle = searchValue(nfcQuery), expected = fold(nfcQuery);
   const matches: Match[] = [];
   function search(text: string, start: number) {
-    const nfc = text.normalize("NFC"), value = searchValue(nfc);
-    let index = value.indexOf(needle);
-    if (index < 0) return;
-    const offsets = boundaries(text, nfc, value);
-    // 소문자 변환이 길이를 바꿀 때만(İ) 후보와 실제 비교가 다를 수 있다.
-    const verify = nfc.length !== value.length || nfcQuery.length !== needle.length;
-    while (index >= 0) {
-      const from = offsets[index], to = offsets[index + needle.length];
-      if (from !== undefined && to !== undefined && (!verify || fold(text.slice(from, to).normalize("NFC")) === expected)) {
-        matches.push({ from: start + from, to: start + to });
-        index = value.indexOf(needle, index + needle.length);
-      } else {
-        index = value.indexOf(needle, index + 1);
-      }
-    }
+    for (const { from, to } of prepareTextSearch(text)(query)) matches.push({ from: start + from, to: start + to });
   }
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;

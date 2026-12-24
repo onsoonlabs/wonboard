@@ -545,41 +545,76 @@ export function matchesQuery(
   return searchText(text, locale).includes(searchText(query, locale));
 }
 
-export function prepareTextSearch(text: string, locale: Locale) {
-  const normalized = text.normalize("NFC");
-  const value = normalized.toLocaleLowerCase(locale);
-  // 위치가 달라질 때만 원문과 검색용 문자열을 대조한다. 긴 글은 글자 경계에서
-  // 나눠 두고, 일치한 구간 안에서만 한 글자씩 원래 자리를 찾는다.
-  const blocks: { start: number; end: number; from: number; to: number }[] = [];
-  const segmenter = normalized !== text || value.length !== text.length
-    ? new Intl.Segmenter(locale) : undefined;
-  if (segmenter) {
-    const segments = segmenter.segment(text);
-    let from = 0, start = 0;
-    while (from < text.length) {
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// 그리스어 σ는 단어 끝에서만 ς로 쓰니 같은 글자로 본다.
+const matchText = (nfc: string) => nfc.toLowerCase().replaceAll("ς", "σ");
+// 소문자로 바꾸면 길이가 달라지는 글자(İ)는 그대로 두고 나머지는 대소문자를 무시한다.
+const foldCase = (text: string) => Array.from(text, char =>
+  char.toLowerCase().length === char.length ? matchText(char) : char).join("");
+
+// ASCII 글자와 완성된 한글은 서로 붙어 한 글자가 되지 않는다. 그 사이는 언제나 글자 경계다.
+const plainChar = (text: string, index: number) => {
+  const code = text.charCodeAt(index);
+  return (code >= 0x20 && code < 0x7f) || (code >= 0xac00 && code <= 0xd7a3);
+};
+
+/**
+ * 본문에서 대소문자와 풀어 쓴 한글을 가리지 않고 찾는다. 글 목록과 편집기의 찾기가 함께 쓴다.
+ * 일치 범위는 원문 위치이고, 이모지나 결합 문자의 일부만 맞으면 일치로 보지 않는다.
+ */
+export function prepareTextSearch(text: string) {
+  const nfc = text.normalize("NFC"), value = matchText(nfc);
+  // 원문과 검색용 문자열의 위치를 글자 경계에서만 잇는다. 긴 글은 나눠 두고 후보가 나온 구간만 센다.
+  type Block = { start: number; end: number; from: number; to: number; offsets?: number[] };
+  let blocks: Block[] | undefined;
+  function split() {
+    const segments = graphemes.segment(text), result: Block[] = [];
+    for (let from = 0, start = 0; from < text.length;) {
       const last = segments.containing(Math.min(from + 1023, text.length - 1))!;
       const to = last.index + last.segment.length;
-      const end = start + searchText(text.slice(from, to), locale).length;
-      blocks.push({ start, end, from, to });
+      const end = start + matchText(text.slice(from, to).normalize("NFC")).length;
+      result.push({ start, end, from, to });
       from = to;
       start = end;
     }
+    return result;
   }
-  function original(position: number, end: boolean) {
-    if (!segmenter) return position + (end ? 1 : 0);
-    const block = blocks.find(item => position < item.end)!;
-    let offset = block.start;
-    for (const { segment, index } of segmenter.segment(text.slice(block.from, block.to))) {
-      offset += searchText(segment, locale).length;
-      if (position < offset) return block.from + index + (end ? segment.length : 0);
+  const sameOffsets = text === nfc && nfc.length === value.length;
+  function original(position: number) {
+    if (position === value.length) return text.length;
+    if (sameOffsets && (!position || (plainChar(text, position - 1) && plainChar(text, position)))) return position;
+    blocks ??= split();
+    let low = 0, high = blocks.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (position < blocks[middle].end) high = middle; else low = middle + 1;
     }
-    return block.to;
+    const block = blocks[low];
+    if (!block.offsets) {
+      block.offsets = [];
+      let offset = 0;
+      for (const { segment, index } of graphemes.segment(text.slice(block.from, block.to))) {
+        block.offsets[offset] = block.from + index;
+        offset += matchText(segment.normalize("NFC")).length;
+      }
+    }
+    return block.offsets[position - block.start] as number | undefined;
   }
-  return (query: string) => {
-    const needle = searchText(query, locale);
-    const index = value.indexOf(needle);
-    if (index < 0 || !needle) return;
-    return { from: original(index, false), to: original(index + needle.length - 1, true) };
+  return (query: string, limit = Infinity) => {
+    const nfcQuery = query.normalize("NFC"), needle = matchText(nfcQuery);
+    const matches: { from: number; to: number }[] = [];
+    if (!needle) return matches;
+    // 소문자 변환이 길이를 바꿀 때만(İ) 후보와 실제 비교가 다를 수 있다.
+    const expected = nfc.length !== value.length || nfcQuery.length !== needle.length ? foldCase(nfcQuery) : undefined;
+    let index = value.indexOf(needle);
+    while (index >= 0 && matches.length < limit) {
+      const from = original(index), to = original(index + needle.length);
+      const found = from !== undefined && to !== undefined &&
+        (expected === undefined || foldCase(text.slice(from, to).normalize("NFC")) === expected);
+      if (found) matches.push({ from, to });
+      index = value.indexOf(needle, index + (found ? needle.length : 1));
+    }
+    return matches;
   };
 }
 export const isComposingKey = (e: {

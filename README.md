@@ -182,6 +182,8 @@ pnpm exec playwright install
 pnpm test:e2e
 ```
 
+Web E2E tests start their own server and fail if the port is busy. To use a different port, run `WONBOARD_E2E_PORT=5183 pnpm test:e2e` (default 5173).
+
 The browser extension is the main edition; the experimental Sites edition remains for hosted sharing. Store submission steps are in the Korean [store submission guide](docs/install/store-submission.md). The earlier [storage decision record](docs/planning/storage-decision.md) preserves historical alternatives, not the current installation experience.
 
 ## 소식과 문제 제기

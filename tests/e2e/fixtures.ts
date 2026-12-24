@@ -1,12 +1,13 @@
 import { test as base, expect, type Page, type Request } from "@playwright/test";
 import { loadEnv } from "vite";
+import { baseURL } from "./server.ts";
 
 const config = loadEnv("development", process.cwd(), "WONBOARD_LOGIN_");
 export const account = {
   username: config.WONBOARD_LOGIN_ID,
   password: config.WONBOARD_LOGIN_PASSWORD,
 };
-export const authHeaders = { Origin: "http://127.0.0.1:5173" };
+export const authHeaders = { Origin: baseURL };
 // 페이지마다 아직 끝나지 않은 글꼴 요청(#74). reloadAfterFonts가 이것이 비기를 기다린다.
 const pendingFonts = new WeakMap<Page, Set<Request>>();
 const isFontRequest = (request: Request) => request.resourceType() === "font" || /\.(woff2?|ttf|otf)(\?|$)/i.test(request.url());

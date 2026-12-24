@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node scripts/test-node-units.mjs",
     "test:e2e": "playwright test",
+    "test:site": "playwright test --config playwright.site.config.ts",
     "test:sites": "playwright test --config playwright.sites.config.ts",
     "test:extension": "playwright test --config playwright.extension.config.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4173"

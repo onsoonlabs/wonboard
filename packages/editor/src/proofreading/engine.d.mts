@@ -5,7 +5,8 @@ export type Finding = {
   reviewKind?: "community";
   analysisLimit?: number;
 };
+export function preparePersonalWords(words: string[]): ReadonlySet<string>;
 export function createChecker(data: {
   ko: Record<string, string[]>; en: string[];
   morphology: { forms: string[][]; adverbs: string[]; recognizedNouns?: string[]; recognizedPlaceNames?: string[] };
-}): (text: string, personalWords?: string[], boundary?: { afterProtected?: boolean }) => Finding[];
+}): (text: string, personalWords?: string[] | ReadonlySet<string>, boundary?: { afterProtected?: boolean }) => Finding[];

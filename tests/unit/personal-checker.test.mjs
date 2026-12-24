@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {preparePersonalWords} from '../../packages/editor/src/proofreading/engine.mjs';
 import {check} from '../../scripts/spelling-prototype.mjs';
 
 test('nickname registration leaves its independent honorific gap actionable',()=>{
@@ -68,4 +69,28 @@ test('passive suffix hosts preserve normal words and keep external boundaries vi
   for(const text of ['삭제당하고','강등당했었네요','삭제당해서','거절당했습니다','견제당하는'])assert.deepEqual(check(text),[],text);
   assert.ok(check('학교당하고').length);
   assert.ok(check('삭제당하고학교에갔어요').some(f=>f.suggestions.includes('삭제당하고 학교에 갔어요')));
+});
+
+const words=['받은날'.normalize('NFD'),'won’t','unprecented'];
+
+test('personal words suppress matching findings and preserve the remaining order',()=>{
+  const text='받은날 둘다 unprecented 잘못먹었다';
+  const expected=check(text).filter(f=>!['받은날','unprecented'].includes(f.original));
+  assert.ok(expected.length>=2);
+  const personal=preparePersonalWords(words);
+  assert.ok(personal.has('won’t')&&personal.has("won't"));
+  assert.deepEqual(check(text,words),expected);
+  assert.deepEqual(check(text,personal),expected);
+});
+
+test('personal words are normalized once across segments',t=>{
+  const normalize=String.prototype.normalize;
+  let calls=0;
+  t.mock.method(String.prototype,'normalize',function(form){
+    if(form==='NFC'&&words.includes(String(this)))calls++;
+    return normalize.call(this,form);
+  });
+  const personal=preparePersonalWords(words);
+  for(const text of ['둘다','잘못먹었다','받은날'])check(text,personal);
+  assert.equal(calls,words.length);
 });

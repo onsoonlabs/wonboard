@@ -22,12 +22,28 @@ export function PrintDocument({ draft, pdf = false, onError, onDone }: { draft: 
   useEffect(() => {
     let active = true;
     const title = document.title;
-    const finish = () => { if (active) onDone(); };
-    if (!pdf) window.addEventListener("afterprint", finish);
+    const finish = () => {
+      if (!active) return;
+      active = false;
+      onDone();
+    };
     void (async () => {
-      try { for (const id of imageNames(value).keys()) await photoBytes(draft, id); }
-      catch (error) { if (active) { onError(error); onDone(); } return; }
-      await Promise.all(Array.from(root.current!.querySelectorAll("img"), image => image.decode().catch(() => {})));
+      try {
+        for (const id of imageNames(value).keys()) await photoBytes(draft, id);
+        if (!active) return;
+        const photos = new Set(Object.values(mediaUrls));
+        await Promise.all(Array.from(root.current!.querySelectorAll("img"), async image => {
+          const photo = photos.has(image.src);
+          try { await image.decode(); }
+          catch { if (photo) throw new Error("damagedPhoto"); }
+          if (photo && !image.naturalWidth) throw new Error("damagedPhoto");
+        }));
+      } catch (error) {
+        if (active) onError(error);
+        finish();
+        return;
+      }
+      if (!active) return;
       // 화면을 한 번 그린 뒤에 연다. 배치가 끝나야 이 글이 쓰는 글꼴 조각의 내려받기가 시작되고,
       // 인쇄 창은 화면을 멈추므로 그 전에 그리지 않으면 닫힌 PC 저장 메뉴가 뒤에 남아 보인다.
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -51,7 +67,10 @@ export function PrintDocument({ draft, pdf = false, onError, onDone }: { draft: 
           if (active) download(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${saveName(value)}.pdf`);
         } catch (error) { if (active) onError(error); }
         finally { finish(); }
-      } else window.print();
+      } else {
+        window.addEventListener("afterprint", finish);
+        window.print();
+      }
     })();
     return () => { active = false; window.removeEventListener("afterprint", finish); document.title = title; };
   }, []);

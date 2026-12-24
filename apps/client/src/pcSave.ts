@@ -192,11 +192,17 @@ function paragraphLines(text: string): string[] {
   if (out.length) out[out.length - 1] += "<br>".repeat(empty); else out.push(`<p>${"<br>".repeat(empty - 1)}</p>`);
   return out;
 }
+function longestBacktickRun(text: string): number {
+  let longest = 0;
+  for (const run of text.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
+  return longest;
+}
+
 /** 코드 글자. 줄바꿈에서는 코드 표시를 나누고 그 사이에 줄바꿈을 둔다. */
 function codeSpan(text: string, inTable: boolean) {
   return text.split(lineBreaks).map(value => {
     if (!value) return "";
-    const fence = "`".repeat(Math.max(0, ...[...value.matchAll(/`+/g)].map(run => run[0].length)) + 1);
+    const fence = "`".repeat(longestBacktickRun(value) + 1);
     // 양끝이 모두 공백이면 읽는 쪽이 하나씩 떼어 내므로, 그때도 한 칸씩 더 준다.
     // 역슬래시로 끝나면 Marked가 닫는 백틱을 이스케이프로 보고 강조 경계를 잘못 찾으므로 그때도 한 칸씩 띄운다.
     const padding = /^`|[`\\]$/.test(value) || (value.startsWith(" ") && value.endsWith(" ") && /[^ ]/.test(value)) ? " " : "";
@@ -347,7 +353,7 @@ export function toMarkdown(document: WriterDocument): string {
     }
     if (node.type === "codeBlock") {
       const code = protect(inlineText(node)), language = /^[\w+#.-]{1,40}$/.test(String(attrs.language ?? "")) ? String(attrs.language) : "";
-      const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(run => run[0].length + 1)));
+      const fence = "`".repeat(Math.max(3, longestBacktickRun(code) + 1));
       // 닫는 표시 앞의 줄바꿈이 코드의 마지막 줄바꿈 몫을 하므로, 줄바꿈으로 끝나는 코드에 빈 줄을 더하지 않는다.
       const lines = code.split(lineBreaks);
       if (lines.length > 1 && lines.at(-1) === "") lines.pop();
@@ -379,7 +385,7 @@ export function toMarkdown(document: WriterDocument): string {
       // 칸 안의 문단은 빈 문단까지 <br>로 잇는다.
       const rows = children.map(row => (row.content ?? []).map(cell =>
         (cell.content ?? []).map(paragraph => oneLine(inline(paragraph.content ?? [], true))).join("<br>")));
-      const width = Math.max(1, ...rows.map(row => row.length));
+      const width = rows.reduce((max, row) => Math.max(max, row.length), 1);
       const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, index) => cells[index] ?? "").join(" | ")} |`;
       const align = Array.from({ length: width }, (_, index) => {
         const value = children[0]?.content?.[index]?.attrs?.align;

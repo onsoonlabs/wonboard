@@ -115,6 +115,31 @@ const longContent = (photo: Photo, deviceFonts = true): ContentNode[] => [
     ]).flat(),
 ];
 
+test("Print stops when a photo cannot decode and works on retry", async ({ page }, testInfo) => {
+  await restoreDocument(page, testInfo.outputPath("decode.zip"), "인쇄할 글", 1, photo => [photo(0, "바다")]);
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.closest(".print-root")) return decode.call(this);
+      HTMLImageElement.prototype.decode = decode;
+      return Promise.reject(new DOMException("Decode failed", "EncodingError"));
+    };
+    const data = document.documentElement.dataset;
+    data.prints = "0";
+    window.print = () => { data.prints = String(Number(data.prints) + 1); };
+  });
+  const print = async () => {
+    await page.getByRole("button", { name: "Save to PC", exact: true }).click();
+    await page.getByRole("button", { name: "Print", exact: true }).click();
+  };
+  await print();
+  await expect(page.getByText("A stored photo no longer matches its original", { exact: false })).toBeVisible();
+  await expect(page.locator(".print-root")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-prints", "0");
+  await print();
+  await expect(page.locator("html")).toHaveAttribute("data-prints", "1");
+});
+
 test("Print prints only the writing, with its fonts and photos, and keeps blocks whole", async ({ page, browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "PDF 출력은 Chromium만 만든다.");
   test.setTimeout(120_000);

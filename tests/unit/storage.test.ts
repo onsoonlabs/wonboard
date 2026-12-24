@@ -251,58 +251,126 @@ it("removes only the expected revision and treats an absent draft as success", a
   } finally { db.close(); }
 });
 
-it("rolls back an interrupted v1 move and opens both windows on the intact v2 data", async () => {
-  const name = crypto.randomUUID();
-  const draft = newDraft(), id = draft.document.documentId;
-  const bytes = Uint8Array.of(1, 2, 3);
-  draft.document.revision = 1;
-  draft.document.media.photo = { id: "photo", originalName: "photo.jpg", mime: "image/jpeg",
-    width: 1, height: 1, size: bytes.length, sha256: "b".repeat(64) };
-  draft.document.content.content!.push({ type: "media", attrs: { mediaId: "photo" } });
-  function legacy() {
-    return new Promise<IDBDatabase>((resolve, reject) => {
+describe("a store where only some posts have moved their originals", () => {
+  const bytes = { photo: Uint8Array.of(1, 2, 3), notes: Uint8Array.of(7, 8) };
+  const hash = "b".repeat(64);
+  /** 버전 1이 남긴 모양 그대로 만든다. 원본은 글 기록 안에 있다. */
+  async function legacy(...titles: string[]) {
+    const name = crypto.randomUUID();
+    const drafts = titles.map(title => {
+      const { document } = newDraft();
+      document.title = title; document.revision = 1;
+      document.media.photo = { id: "photo", originalName: "photo.jpg", mime: "image/jpeg", width: 1, height: 1, size: 3, sha256: hash };
+      document.files = { notes: { id: "notes", originalName: "notes.txt", mime: "text/plain", size: 2, sha256: hash } };
+      document.content.content!.push({ type: "media", attrs: { mediaId: "photo" } },
+        { type: "paragraph", content: [{ type: "fileRef", attrs: { fileId: "notes", label: "notes.txt" } }] });
+      return document;
+    });
+    const old = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(name, 1);
       request.onupgradeneeded = () => {
-        request.result.createObjectStore("drafts", { keyPath: "document.documentId" })
-          .put({ document: draft.document, blobs: { photo: bytes.buffer } });
+        const store = request.result.createObjectStore("drafts", { keyPath: "document.documentId" });
+        for (const document of drafts) store.put({ document, blobs: { photo: bytes.photo.buffer, notes: new Blob([bytes.notes], { type: "text/plain" }) } });
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
+    old.close();
+    return { name, ids: drafts.map(document => document.documentId) };
   }
-  (await legacy()).close();
-  const update = IDBCursor.prototype.update;
-  const interrupt = vi.spyOn(IDBCursor.prototype, "update").mockImplementationOnce(function(this: IDBCursor, record) {
-    const request = update.call(this, record);
-    this.request.transaction!.abort();
-    return request;
-  });
-  try { await expect(openStorage(name)).rejects.toMatchObject({ name: "AbortError" }); }
-  finally { interrupt.mockRestore(); }
-  const old = await legacy();
-  expect(old.version).toBe(1);
-  expect(old.objectStoreNames.contains("binaries")).toBe(false);
-  const read = old.transaction("drafts").objectStore("drafts").get(id);
-  await new Promise<void>((resolve, reject) => {
-    read.onsuccess = () => resolve();
-    read.onerror = () => reject(read.error);
-  });
-  expect(read.result.blobs.photo).toEqual(bytes.buffer);
-  old.onversionchange = () => old.close();
-  const [one, two] = await Promise.all([openStorage(name), openStorage(name)]);
-  try {
-    const first = await loadDraft(one, id), second = await loadDraft(two, id);
-    expect(first.document).toEqual(draft.document);
-    expect(await first.blobs.photo.arrayBuffer()).toEqual(bytes.buffer);
-    const saved = await saveDraft(one, first, 1);
-    await expect(saveDraft(two, second, 1)).rejects.toBeInstanceOf(StorageConflict);
-    expect(await (await loadDraft(two, id)).blobs.photo.arrayBuffer()).toEqual(bytes.buffer);
-    await removeDraft(one, id, saved.document.revision);
-    const count = two.transaction("binaries").objectStore("binaries").count();
-    await new Promise<void>((resolve, reject) => {
-      count.onsuccess = () => resolve();
-      count.onerror = () => reject(count.error);
+  /** 글마다 원본이 기록 안(inline)과 따로 둔 곳(moved) 중 어디에 있는지 읽는다. */
+  async function layout(db: IDBDatabase) {
+    const read = (store: string, method: "getAll" | "getAllKeys") => new Promise<any[]>((resolve, reject) => {
+      const request = db.transaction(store).objectStore(store)[method]();
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
-    expect(count.result).toBe(0);
-  } finally { one.close(); two.close(); }
+    const keys = await read("binaries", "getAllKeys") as [string, string][];
+    return { rows: keys.length, posts: Object.fromEntries((await read("drafts", "getAll")).map(record => [record.document.documentId,
+      { inline: Object.keys(record.blobs).sort(), moved: keys.filter(([id]) => id === record.document.documentId).map(([, id]) => id).sort() }])) };
+  }
+  const inline = { inline: ["notes", "photo"], moved: [] }, moved = { inline: [], moved: ["notes", "photo"] };
+  async function expectOriginals(draft: { blobs: Record<string, Blob> }) {
+    expect(new Uint8Array(await draft.blobs.photo.arrayBuffer())).toEqual(bytes.photo);
+    expect(new Uint8Array(await draft.blobs.notes.arrayBuffer())).toEqual(bytes.notes);
+    expect([draft.blobs.photo.type, draft.blobs.notes.type]).toEqual(["image/jpeg", "text/plain"]);
+  }
+
+  it("opens without moving anything, then moves only the post that is saved", async () => {
+    const { name, ids: [edited, untouched] } = await legacy("Edited", "Untouched");
+    const db = await openStorage(name);
+    try {
+      expect(await layout(db)).toEqual({ rows: 0, posts: { [edited]: inline, [untouched]: inline } });
+      const saved = await saveDraft(db, await loadDraft(db, edited), 1);
+      expect(await layout(db)).toEqual({ rows: 2, posts: { [edited]: moved, [untouched]: inline } });
+      // 옮긴 글은 본문만 고치면 원본을 다시 쓰지 않는다.
+      const put = vi.spyOn(IDBObjectStore.prototype, "put");
+      await saveDraft(db, { ...saved, document: { ...saved.document, title: "Edited again" } }, 2);
+      expect(put.mock.contexts.map(store => (store as IDBObjectStore).name)).toEqual(["drafts"]);
+      put.mockRestore();
+      for (const id of [edited, untouched]) await expectOriginals(await loadDraft(db, id));
+      const whole = await loadDrafts(db);
+      expect(whole.map(draft => draft.document.title).sort()).toEqual(["Edited again", "Untouched"]);
+      for (const draft of whole) await expectOriginals(draft);
+      const listed = await loadDrafts(db, true);
+      expect(listed.map(draft => draft.blobs)).toEqual([{}, {}]);
+      expect(await unreadableDrafts(db, listed)).toEqual([]);
+    } finally { db.close(); }
+  });
+  it("drops an original that is no longer used from either place", async () => {
+    const { name, ids: [first, second] } = await legacy("First", "Second");
+    const db = await openStorage(name);
+    try {
+      await saveDraft(db, await loadDraft(db, first), 1);
+      for (const [id, revision] of [[first, 2], [second, 1]] as const) {
+        const draft = await loadDraft(db, id);
+        await saveDraft(db, { ...draft, document: { ...draft.document, content: { type: "doc", content: [{ type: "media", attrs: { mediaId: "photo" } }] } } }, revision);
+      }
+      const photoOnly = { inline: [], moved: ["photo"] };
+      expect(await layout(db)).toEqual({ rows: 2, posts: { [first]: photoOnly, [second]: photoOnly } });
+    } finally { db.close(); }
+  });
+  it("deletes moved and unmoved posts without touching the other's originals", async () => {
+    const { name, ids: [a, b, c, d] } = await legacy("a", "b", "c", "d");
+    const db = await openStorage(name);
+    try {
+      for (const id of [a, b]) await saveDraft(db, await loadDraft(db, id), 1);
+      await expect(removeDraft(db, a, 1)).rejects.toBeInstanceOf(StorageConflict);
+      await removeDraft(db, a, 2); await removeDraft(db, c, 1);
+      expect(await layout(db)).toEqual({ rows: 2, posts: { [b]: moved, [d]: inline } });
+      await expectOriginals(await loadDraft(db, b)); await expectOriginals(await loadDraft(db, d));
+    } finally { db.close(); }
+  });
+  it.each(["originals", "post"] as const)("leaves the post as it was when the move stops after writing the %s", async step => {
+    const { name, ids: [id] } = await legacy("Only");
+    const db = await openStorage(name);
+    try {
+      const draft = await loadDraft(db, id), put = IDBObjectStore.prototype.put;
+      const stop = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, ...args) {
+        const request = put.apply(this, args);
+        if (this.name === (step === "post" ? "drafts" : "binaries")) this.transaction.abort();
+        return request;
+      });
+      try { await expect(saveDraft(db, { ...draft, document: { ...draft.document, title: "Lost" } }, 1)).rejects.toBeTruthy(); }
+      finally { stop.mockRestore(); }
+      expect(await layout(db)).toEqual({ rows: 0, posts: { [id]: inline } });
+      const kept = await loadDraft(db, id);
+      expect(kept.document).toEqual(draft.document);
+      await expectOriginals(kept);
+      await saveDraft(db, kept, 1);
+      expect(await layout(db)).toEqual({ rows: 2, posts: { [id]: moved } });
+    } finally { db.close(); }
+  });
+  it("lets only one of two windows move the same post", async () => {
+    const { name, ids: [id] } = await legacy("Shared");
+    const [one, two] = await Promise.all([openStorage(name), openStorage(name)]);
+    try {
+      const drafts = await Promise.all([loadDraft(one, id), loadDraft(two, id)]);
+      const writes = await Promise.allSettled([saveDraft(one, drafts[0], 1), saveDraft(two, drafts[1], 1)]);
+      expect(writes.map(write => write.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect((writes.find(write => write.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(StorageConflict);
+      expect(await layout(two)).toEqual({ rows: 2, posts: { [id]: moved } });
+      await expectOriginals(await loadDraft(two, id));
+      await removeDraft(two, id, 2);
+      expect(await layout(one)).toEqual({ rows: 0, posts: {} });
+    } finally { one.close(); two.close(); }
+  });
 });

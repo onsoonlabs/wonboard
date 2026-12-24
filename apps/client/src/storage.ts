@@ -14,25 +14,9 @@ export function openStorage(
     const request = indexedDB.open(name, 2);
     request.onupgradeneeded = event => {
       const db = request.result;
-      const binaries = db.createObjectStore("binaries");
-      if (event.oldVersion === 0) {
-        db.createObjectStore("drafts", { keyPath: "document.documentId" });
-        return;
-      }
-      // The versionchange transaction rolls the whole move back on abort.
-      // Copy every original, including unknown fields in newer documents.
-      const read = request.transaction!.objectStore("drafts").openCursor();
-      read.onsuccess = () => {
-        const cursor = read.result;
-        if (!cursor) return;
-        const record = cursor.value;
-        if (record.blobs && typeof record.blobs === "object" && !Array.isArray(record.blobs)) {
-          const ids = Object.keys(record.blobs);
-          for (const id of ids) binaries.put({ id, value: record.blobs[id] }, [cursor.primaryKey, id]);
-          cursor.update({ ...record, blobs: {}, binaryIds: ids });
-        }
-        cursor.continue();
-      };
+      // Records keep their v1 shape, originals inline, until their next save moves them.
+      db.createObjectStore("binaries");
+      if (event.oldVersion === 0) db.createObjectStore("drafts", { keyPath: "document.documentId" });
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => {

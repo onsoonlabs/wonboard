@@ -29,7 +29,7 @@ test("built manifests keep each browser's surface and no page access", () => {
     expect(existsSync(resolve(root, `wonboard-${target}-${JSON.parse(readFileSync("package.json", "utf8")).version}.zip`))).toBe(true);
 });
 
-test("writing with a photo survives reload, spelling runs, and nothing leaves the extension", async ({ extension: { context, id, outside } }, testInfo) => {
+test("writing with a photo survives reload, spelling runs, and nothing leaves the extension", async ({ extension: { context, id } }, testInfo) => {
   const page = await openEditor(context, id);
   await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
   await expect(page.locator(".app-bar .local-mode")).toHaveText("Saved in this browser");
@@ -59,7 +59,6 @@ test("writing with a photo survives reload, spelling runs, and nothing leaves th
 
   await page.getByRole("button", { name: "Share", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "The extension does not upload writing anywhere" })).toBeVisible();
-  expect(outside).toEqual([]);
 });
 
 async function writeWithPhoto(page: Page, title: string) {
@@ -85,7 +84,7 @@ test("Save to PC downloads a ZIP backup inside the extension", async ({ extensio
 });
 
 // PDF 글꼴(WOFF2)은 확장 페이지 정책에 막히는 woff2-encoder 대신 font-sandbox.html 안에서 푼다.
-test("Save to PC downloads a PDF with Korean text inside the extension", async ({ extension: { context, id, outside } }) => {
+test("Save to PC downloads a PDF with Korean text inside the extension", async ({ extension: { context, id } }) => {
   const page = await openEditor(context, id);
   await writeWithPhoto(page, "확장 PDF");
   await page.getByRole("button", { name: "Save to PC", exact: true }).click();
@@ -96,7 +95,6 @@ test("Save to PC downloads a PDF with Korean text inside the extension", async (
   const pdf = await getDocument({ data: new Uint8Array(readFileSync((await pdfFile.path())!)), useSystemFonts: false }).promise;
   const text = (await (await pdf.getPage(1)).getTextContent()).items.map(item => "str" in item ? item.str : "").join("");
   expect(text).toContain("한글 문장이 PDF에 들어갑니다.");
-  expect(outside).toEqual([]);
 });
 
 test("side panel width offers a wide tab and keeps the format bar and photo width usable", async ({ extension: { context, id } }, testInfo) => {

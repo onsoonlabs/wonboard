@@ -177,10 +177,13 @@ export async function handleSitesRequest(request: Request, env: SitesEnv): Promi
     const fileResponse = await ownerFiles(request, env, path);
     if (fileResponse) return fileResponse;
     if (path === "/api/documents" && request.method === "GET") {
+      const after = url.searchParams.get("after");
+      if (after && !validId(after)) throw new HttpError(400, "invalidDocument");
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, "invalidDocument");
-      const { results } = await env.DB.prepare(`SELECT id, revision, title, locale, excerpt, updated_at, json_extract(body, '$.trashedAt') AS trashed_at, server_trashed_at FROM documents ORDER BY updated_at DESC, id LIMIT 100 OFFSET ?`)
-        .bind(offset).all<{ id: string; revision: number; title: string; locale: "ko" | "en"; excerpt: string; updated_at: string; trashed_at: string | null; server_trashed_at: string | null }>();
+      const pagination = after === null ? "ORDER BY updated_at DESC, id LIMIT 100 OFFSET ?" : "WHERE id > ? ORDER BY id LIMIT 100";
+      const { results } = await env.DB.prepare(`SELECT id, revision, title, locale, excerpt, updated_at, json_extract(body, '$.trashedAt') AS trashed_at, server_trashed_at FROM documents ${pagination}`)
+        .bind(after ?? offset).all<{ id: string; revision: number; title: string; locale: "ko" | "en"; excerpt: string; updated_at: string; trashed_at: string | null; server_trashed_at: string | null }>();
       const clock = await env.DB.prepare(`SELECT ${databaseNow} AS server_now`).first<{ server_now: number }>();
       if (!clock) throw new HttpError(503, "storageFailed");
       return json({ documents: results.map(row => {
@@ -195,7 +198,9 @@ export async function handleSitesRequest(request: Request, env: SitesEnv): Promi
         ...(timestamp === undefined ? {} : { trashedAt: timestamp }),
         media: {}, content: { type: "doc", content: [{ type: "paragraph", content: excerpt ? [{ type: "text", text: excerpt }] : [] }] } };
       }),
-        serverNow: clock.server_now, nextOffset: results.length === 100 ? offset + 100 : null });
+        serverNow: clock.server_now,
+        ...(after === null ? { nextOffset: results.length === 100 ? offset + 100 : null }
+          : { nextAfter: results.length === 100 ? results.at(-1)!.id : null }) });
     }
     const mediaMatch = /^\/api\/media\/([^/]+)$/.exec(path);
     if (mediaMatch && validId(mediaMatch[1])) {

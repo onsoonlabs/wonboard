@@ -30,7 +30,6 @@ export const selectionAccess = (
       ? { readOnly: true, error: validationError }
       : { readOnly: false, error: "" };
 
-/** initialDocumentId: open this document first instead of the newest one (the extension's wide tab). */
 /**
  * 새 글을 저장한다. 앞선 시도가 저장됐는데 응답만 오지 않았으면 그 글을 쓴다.
  * 같은 ID의 글이 다른 내용이면 덮어쓰지 않고 새 ID로 저장한다.
@@ -40,18 +39,19 @@ async function saveNew(repository: DraftRepository, ids: NewIds, make: () => Dra
   try { return await repository.save(draft, 0); }
   catch (error) {
     if (!(error instanceof StorageConflict)) throw error;
-    const stored = await repository.load({ ...draft, document: { ...draft.document, revision: 1 } }).catch(() => {
-      // 그사이 사본이 지워졌을 수 있다. 다음 시도가 같은 ID에 막히지 않게 한다.
-      ids.documentId = crypto.randomUUID();
-      throw error;
+    // 잠깐 읽지 못한 것이면 ID를 그대로 두어 다음 시도가 같은 글을 다시 확인하게 한다. 그사이 지운 글만 새로 저장한다.
+    const stored = await repository.load({ ...draft, document: { ...draft.document, revision: 1 } }).catch(failure => {
+      if (failure instanceof Error && ["notFound", "trashExpired"].includes(failure.message)) return null;
+      throw failure;
     });
-    const written = ({ document }: Draft) =>
-      JSON.stringify([document.title, document.locale, document.content, document.media, document.files ?? {}, document.trashedAt]);
-    if (written(stored) === written(draft)) return stored;
+    const written = ({ document }: Draft) => JSON.stringify([document.title, document.locale, document.defaultFont,
+      document.autoRenameAttachments, document.content, document.media, document.files ?? {}, document.trashedAt]);
+    if (stored && written(stored) === written(draft)) return stored;
     ids.documentId = crypto.randomUUID();
     return repository.save(make(), 0);
   }
 }
+/** initialDocumentId: open this document first instead of the newest one (the extension's wide tab). */
 export function useDrafts(locale: Locale, storageMode: StorageMode = "local", initialDocumentId?: string) {
   const localeRef = useRef(locale);
   localeRef.current = locale;

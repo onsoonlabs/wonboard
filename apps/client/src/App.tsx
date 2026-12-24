@@ -799,6 +799,7 @@ export default function App({
             onChange={writer.content}
             onImages={images}
             onMissingImages={setMissingImages}
+            onLimit={() => setNotice("documentLimit")}
             onReady={setEditor}
             onCloseInspector={() => setInspector(false)}
             onCloseInsert={() => setInsert(false)}

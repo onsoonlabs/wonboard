@@ -202,3 +202,21 @@ test("Markdown input still produces headings, lists and inline marks", async ({ 
   await body.pressSequentially("next line");
   await expect(body.locator("ul li br")).toHaveCount(1);
 });
+
+test("a paste too large to save is refused with a reason, and the text before it stays", async ({ page }) => {
+  await page.goto("/");
+  const editor = page.locator(".tiptap");
+  await editor.fill("Before the paste");
+  await editor.evaluate(node => {
+    const data = new DataTransfer(), title = "가".repeat(3000);
+    data.setData("text/html", Array.from({ length: 3700 }, () => `<p><a href="https://example.org/" title="${title}">가나</a></p>`).join(""));
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const notice = page.getByRole("status").filter({ hasText: "too large to save" });
+  await expect(notice).toBeVisible();
+  await expect(editor).toHaveText("Before the paste");
+  await editor.press("End");
+  await page.keyboard.type(" and after");
+  await expect(editor).toHaveText("Before the paste and after");
+  await expect(page.locator(".save-state")).toHaveText(/^Saved /);
+});

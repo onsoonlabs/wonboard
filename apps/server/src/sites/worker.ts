@@ -1,5 +1,5 @@
 import {
-  attachmentFilename, attachmentNodes, plainText, validateDocument,
+  attachmentFilename, attachmentNodes, plainText, serializeDocument, validateDocument,
   DocumentError, type WriterDocument,
 } from "@wonboard/document";
 import { HttpError, json, readImage, readJson, validId } from "./http";
@@ -286,7 +286,7 @@ export async function handleSitesRequest(request: Request, env: SitesEnv): Promi
         // revision-zero imports. Return this canonical value to old clients too.
         saved.trashedAt = saved.updatedAt;
       }
-      const values = [saved.revision, saved.title, saved.locale, plainText(saved.content).slice(0, 300), JSON.stringify(saved), saved.updatedAt, saved.trashedAt ?? null];
+      const values = [saved.revision, saved.title, saved.locale, plainText(saved.content).slice(0, 300), serializeDocument(saved), saved.updatedAt, saved.trashedAt ?? null];
       const result = document.revision === 0
         ? await env.DB.prepare("INSERT INTO documents (revision, title, locale, excerpt, body, updated_at, server_trashed_at, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
           .bind(...values, id).run()

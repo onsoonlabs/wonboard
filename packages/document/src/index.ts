@@ -508,8 +508,14 @@ export function validateDocument(
       requireThat((n.content as ContentNode[])[0].type === "paragraph");
   };
   walk(value.content, "", 0);
-  if (new TextEncoder().encode(JSON.stringify(value)).byteLength > limits.documentBytes)
+  serializeDocument(value);
+}
+/** 저장할 document.json. 다시 읽을 수 없을 만큼 크면 던지므로, 판 번호와 시각까지 정한 최종 문서로 부른다. */
+export function serializeDocument(value: unknown): string {
+  const json = JSON.stringify(value);
+  if (new TextEncoder().encode(json).byteLength > limits.documentBytes)
     throw new DocumentError("archiveLimit");
+  return json;
 }
 export function plainText(node: ContentNode): string {
   if (node.type === "text") return node.text ?? "";

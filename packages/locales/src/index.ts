@@ -403,6 +403,7 @@ export const en = {
   invalidImage:
     "Use a valid, static PNG or JPEG. Animated images, SVG and HEIC are not supported yet.",
   imageLimit: "Use at most 100 images, 20 MiB per image and 40 megapixels.",
+  documentLimit: "This would make the document too large to save, mostly from links and formatting. Split it into shorter documents.",
   archiveLimit:
     "Backup exceeds the 256 MiB limit or contains unsafe file entries.",
   corruptBackup:
@@ -882,6 +883,7 @@ export const ko: Record<MessageKey, string> = {
     "정상적인 정적 PNG 또는 JPEG를 넣어주세요. 움직이는 이미지, SVG, HEIC는 아직 지원하지 않습니다.",
   imageLimit:
     "사진은 최대 100장, 파일당 20 MiB, 4천만 화소까지 넣을 수 있어요.",
+  documentLimit: "링크와 서식 정보가 너무 많아 이대로는 저장할 수 없습니다. 글을 나눠 주세요.",
   archiveLimit:
     "백업이 256 MiB 제한을 넘었거나 안전하지 않은 파일 경로를 포함합니다.",
   corruptBackup:

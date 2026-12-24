@@ -334,6 +334,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           setError(
             e instanceof Error && e.message === "missingMedia"
               ? "missingMedia"
+              : e instanceof Error && e.message.endsWith("archiveLimit") ? "documentLimit"
               : recoveryFailed.current ? "recoverySaveFailed" : "storageFailed",
           );
         }

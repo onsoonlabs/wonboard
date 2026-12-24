@@ -53,7 +53,7 @@ export function WritingLibrary({
   onTrash(draft: Draft): void;
   onUntrash(draft: Draft): void;
   onRemove(draft: Draft): void;
-  onEmptyTrash(): void;
+  onEmptyTrash(shown: Draft[]): void;
   canTrash: boolean;
 }) {
   const t = translator(locale);
@@ -103,7 +103,7 @@ export function WritingLibrary({
           </section>)}
           {!trashed.length && <p>{t("trashEmpty")}</p>}
         </nav>
-        <footer><button disabled={busy || !trashed.length} onClick={onEmptyTrash}>{t("emptyTrash")}</button></footer></>}
+        <footer><button disabled={busy || !trashed.length} onClick={() => onEmptyTrash(trashed)}>{t("emptyTrash")}</button></footer></>}
       </> : <>
       <header>
         <h2>{t("myWriting")}</h2>

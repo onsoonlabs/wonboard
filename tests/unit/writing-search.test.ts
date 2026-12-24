@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { newDraft, type ContentNode } from "@wonboard/document";
+import { Schema } from "../../packages/editor/node_modules/@tiptap/pm/dist/model/index.js";
 import { searchDrafts } from "../../apps/client/src/writingSearch";
+import { findMatches } from "../../packages/editor/src/find";
 
 function article(title: string, ...content: ContentNode[]) {
   const draft = newDraft();
@@ -67,4 +69,20 @@ it("검색어가 그대로면 바뀌지 않은 글의 본문을 다시 찾지 �
     expect(searchDrafts(list, "없는말", "ko")).toEqual([]);
     expect(searchDrafts(list, "없는말", "ko")).toEqual([]);
   } finally { normalize.mockRestore(); }
+});
+
+it("목록이 보여 주는 일치는 편집기 찾기의 첫 일치와 같다", () => {
+  const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
+  const decomposed = "한글".normalize("NFD");
+  for (const [text, query, expected] of [
+    ["한글👩‍💻", "👩", undefined], [`${decomposed}👩‍💻`, "👩", undefined], [`${decomposed}👩‍💻`, "👩‍💻", "👩‍💻"],
+    ["İ i", "i", "i"], ["ΟΣΑ", "ος", "ΟΣ"], [`${decomposed} 제목`, "글", "글".normalize("NFD")], ["Road road", "ROAD", "Road"],
+  ] as const) {
+    const rows = searchDrafts([article("", { type: "text", text })], query, "ko");
+    expect(rows[0]?.match).toBe(expected);
+    const doc = schema.node("doc", null, [schema.node("paragraph", null, [schema.text(text)])]);
+    const [match] = findMatches(doc, query);
+    expect(match && doc.textBetween(match.from, match.to)).toBe(expected);
+    if (match) expect(match.from - 1).toBe(rows[0].before!.length);
+  }
 });

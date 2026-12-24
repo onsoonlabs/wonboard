@@ -132,7 +132,7 @@ export default function App({
   }, [preview]);
   const [localBusy, setBusy] = useState(false);
   const busy = localBusy || writer.mutating;
-  const [trashDialog, setTrashDialog] = useState<{ action: "move" | "remove" | "empty"; value?: Draft; count: number } | null>(null);
+  const [trashDialog, setTrashDialog] = useState<{ action: "move" | "remove" | "empty"; value?: Draft; targets?: Draft[]; count: number } | null>(null);
   const [trashUndo, setTrashUndo] = useState<Draft | null>(null);
   const [trashFailures, setTrashFailures] = useState<number | null>(null);
   const [logoutHeld, setLogoutHeld] = useState(false);
@@ -477,7 +477,7 @@ export default function App({
   }
   const canTrash = Boolean(draft && !writer.readOnly && (draft.document.revision > 0 ||
     draft.document.title || plainText(draft.document.content) || Object.keys(draft.document.media).length));
-  async function executeTrash(action: "move" | "remove" | "empty", value?: Draft) {
+  async function executeTrash(action: "move" | "remove" | "empty", value?: Draft, targets: Draft[] = []) {
     setBusy(true); setTrashFailures(null);
     try {
       if (action === "move" && value) {
@@ -488,7 +488,7 @@ export default function App({
         if (!(await writer.permanentlyRemove(value))) return;
         if (trashUndo?.document.documentId === value.document.documentId) setTrashUndo(null);
       } else if (action === "empty") {
-        const failures = await writer.emptyTrash();
+        const failures = await writer.emptyTrash(targets);
         if (failures === null) return;
         setTrashUndo(null);
         if (failures) setTrashFailures(failures);
@@ -497,14 +497,14 @@ export default function App({
     } catch (e) { report(e); }
     finally { setBusy(false); }
   }
-  async function requestTrash(action: "move" | "remove" | "empty", value?: Draft) {
+  async function requestTrash(action: "move" | "remove" | "empty", value?: Draft, targets?: Draft[]) {
     if (busy) return;
     setOptions(false); setBusy(true);
     try {
       const count = storageMode === "sites" && value
         ? (await publications(value.document.documentId)).filter(p => p.published).length : 0;
       if (action === "move" && count === 0) await executeTrash(action, value);
-      else setTrashDialog({ action, value, count });
+      else setTrashDialog({ action, value, targets, count });
     } catch (e) { report(e); }
     finally { setBusy(false); }
   }
@@ -738,7 +738,7 @@ export default function App({
             onTrash={value => void requestTrash("move", value)}
             onUntrash={async value => { if (await writer.restoreFromTrash(value)) setTrashUndo(null); }}
             onRemove={value => void requestTrash("remove", value)}
-            onEmptyTrash={() => void requestTrash("empty")}
+            onEmptyTrash={shown => void requestTrash("empty", undefined, shown)}
             onClose={() => setLibrary(false)}
             onCreate={() => void writer.create()}
             onRestore={() => restoreInput.current?.click()}
@@ -911,7 +911,7 @@ export default function App({
       {printing ? <PrintDocument key={printing.key} draft={printing.draft} pdf={printing.pdf} onError={report} onDone={() => setPrinting(null)} /> : null}
       {trashDialog && <TrashDialog locale={locale} action={trashDialog.action} count={trashDialog.count} working={busy}
         message={writer.error ? t(Object.hasOwn(en, writer.error) ? writer.error as MessageKey : "storageFailed") : ""}
-        onConfirm={() => executeTrash(trashDialog.action, trashDialog.value)} onClose={() => setTrashDialog(null)} />}
+        onConfirm={() => executeTrash(trashDialog.action, trashDialog.value, trashDialog.targets)} onClose={() => setTrashDialog(null)} />}
       {filePanel && fileLibrary ? <FileLibraryPanel library={fileLibrary} locale={locale} picking={filePanel === "pick"} changes={libraryChanges} onTrash={() => { closeFiles(); setLibrary(true); setTrashFilter("files"); }} onInsert={insertLibraryFiles} onClose={closeFiles}
         canUpdateWriting={!writer.readOnly && writer.recovery.length === 0}
         beforeWritingUpdate={async id => {

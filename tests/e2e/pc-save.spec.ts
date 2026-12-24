@@ -259,6 +259,19 @@ test("web PDF explains device fonts without substituting or opening Print", asyn
   expect(downloads).toBe(0);
 });
 
+test("PDF opens and keeps link addresses that contain unpaired parentheses", async ({ page }, testInfo) => {
+  const links = ["https://example.org/tag?id=1)", "https://example.org/open(", "https://example.org/wiki/Seoul_(city)", "https://example.org/제주?q=a%5Cb"];
+  await restoreDocument(page, testInfo.outputPath("links.zip"), "링크", 0, () =>
+    links.map((href, i) => paragraph(`링크 ${i}`, [{ type: "link", attrs: { href } }])));
+  await page.getByRole("button", { name: "Save to PC", exact: true }).click();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save as PDF", exact: true }).click();
+  const pdf = await getDocument({ data: new Uint8Array(await readFile((await (await downloading).path())!)), useSystemFonts: false }).promise;
+  const annotations = await (await pdf.getPage(1)).getAnnotations();
+  // 한 링크도 글자 조각마다 주석이 하나씩 생긴다.
+  expect([...new Set(annotations.map(annotation => annotation.url))]).toEqual(links.map(href => new URL(href).href));
+});
+
 test("PDF keeps a tall variable-font title and vector backgrounds", async ({ page }, testInfo) => {
   const title = "긴 제목도 본문과 같은 글꼴로 저장하고 한글이 깨지지 않아야 합니다";
   await restoreDocument(page, testInfo.outputPath("tall-title.zip"), title, 0, () => [

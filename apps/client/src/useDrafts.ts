@@ -129,7 +129,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   useEffect(() => {
     let active = true;
     let connection: DraftRepository | null = null;
-    let initialized = false, refreshing = false, refreshNeeded = false;
+    let initialized = false, refreshing = false, refreshNeeded = false, trashedReads = 0;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRefresh = () => { clearTimeout(resumeTimer); resumeTimer = setTimeout(() => void refreshAfterResume(), 100); };
     async function refreshAfterResume() {
@@ -158,12 +158,17 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
               dirty() || operating.current || running.current || composing.current) {
             refreshNeeded = true; return;
           }
+          // 목록을 읽은 뒤 다른 화면이 버린 글이다. 열지 않고 목록부터 다시 고른다.
+          if (loaded.document.trashedAt !== undefined) {
+            if (++trashedReads >= 3) throw new StorageConflict();
+            refreshNeeded = true; return;
+          }
           select(loaded, true);
         }
         publishList(withConflictCopies(refreshed).sort(newestDraftFirst));
-        setClockError("");
+        setClockError(""); trashedReads = 0;
       } catch {
-        connection.invalidateClock?.();
+        connection.invalidateClock?.(); trashedReads = 0;
         if (active) setClockError("storageFailed");
       } finally {
         refreshing = false;
@@ -201,16 +206,23 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           return;
         }
         db.current = value;
-        const drafts = await listUnexpiredDrafts(value, clockNow);
-        drafts.sort(newestDraftFirst);
-        if (!active) return;
-        // A broken newest draft must not hide the healthy library entries.
-        publishList(drafts);
-        // A requested document that was never saved (an untouched new draft) opens as a new
-        // draft, not as some other document.
-        const candidate = initialDocumentId === undefined ? latestActiveDraft(drafts, localeRef.current)
-          : drafts.find(d => d.document.documentId === initialDocumentId && d.document.trashedAt === undefined) ?? newDraft(locale);
-        const first = candidate.document.revision > 0 ? await value.load(candidate) : candidate;
+        async function openFirst() {
+          const drafts = await listUnexpiredDrafts(value, clockNow);
+          drafts.sort(newestDraftFirst);
+          // A broken newest draft must not hide the healthy library entries.
+          if (active) publishList(drafts);
+          // A requested document that was never saved (an untouched new draft) opens as a new
+          // draft, not as some other document.
+          const candidate = initialDocumentId === undefined ? latestActiveDraft(drafts, localeRef.current)
+            : drafts.find(d => d.document.documentId === initialDocumentId && d.document.trashedAt === undefined) ?? newDraft(locale);
+          return candidate.document.revision > 0 ? await value.load(candidate) : candidate;
+        }
+        // 목록을 읽은 뒤 다른 화면이 버린 글이면 목록부터 다시 고른다.
+        let first = await openFirst();
+        for (let retry = 0; active && first.document.trashedAt !== undefined; retry++) {
+          if (retry === 2) throw new StorageConflict();
+          first = await openFirst();
+        }
         const copies = storageMode === "sites" ? await listRecovery().catch(() => []) : [];
         if (!active) return;
         setRecovery(copies);
@@ -602,10 +614,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       return true;
     });
   }
-  async function emptyTrash() {
+  /** 확인창을 열 때 보인 글만 지운다. 그 뒤에 들어오거나 되살리거나 고친 글은 번호나 revision이 달라 남는다. */
+  async function emptyTrash(targets: Draft[]) {
     return withMutation(async () => {
       let failures = 0;
-      for (const value of listRef.current.filter(d => d.document.trashedAt !== undefined)) {
+      for (const value of targets) {
         try {
           await db.current!.remove(value.document.documentId, value.document.revision, { deletionIntent: "manual" });
           publishList(items => items.filter(d => d.document.documentId !== value.document.documentId));

@@ -312,6 +312,62 @@ test("two tabs recover newest in place and retry the older copy as a new documen
   await expect(reopened.locator(".tiptap")).toHaveAttribute("contenteditable", "true");
   await expectBothBodies(request, id);
 });
+for (const status of [503, 409, 200]) test(`edits made while a save is pending are kept when that save ends with ${status}`, async ({ page, context, request }) => {
+  const { id } = await seed(request);
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Document body" });
+  await expect(editor).toContainText("Saved original");
+  let release = () => {}, puts = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(documentPath, async route => {
+    if (route.request().method() !== "PUT") return route.continue();
+    if (++puts > 1) return route.continue();
+    await held;
+    return status === 200 ? route.continue() : route.fulfill({ status, json: { error: status === 409 ? "storageConflict" : "storageFailed" } });
+  });
+  await editor.fill("First edit");
+  await expect.poll(() => puts).toBe(1);
+  await editor.fill("Second edit");
+  await expectCachedEdits(page, "Second edit");
+  expect(puts).toBe(1);
+  release();
+  if (status === 200) {
+    await expect.poll(async () => JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Second edit");
+    await expectCachedEdits(page, "Second edit", false);
+    await page.reload();
+    await expect(editor).toContainText("Second edit");
+    await expect(page.locator(".recovery-notice")).toHaveCount(0);
+    return;
+  }
+  await expect(page.locator(".notice.error")).toBeVisible();
+  expect(puts).toBe(1);
+  // 페이지를 정상으로 닫을 때의 기록에 기대지 않도록, 닫기 전에 이미 남아 있는지 본다.
+  await expectCachedEdits(page, "Second edit");
+  await page.close();
+  const reopened = await context.newPage(); await reopened.goto("/");
+  await reopened.getByRole("button", { name: "Recover edits", exact: true }).click();
+  await expect(reopened.locator(".recovery-notice")).toHaveCount(0);
+  await expect(reopened.getByRole("textbox", { name: "Document body" })).toContainText("Second edit");
+});
+test("leaving the page during a save does not leave a copy of saved work behind", async ({ page, request }) => {
+  const { id } = await seed(request);
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Document body" });
+  await expect(editor).toContainText("Saved original");
+  let release = () => {}, puts = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(documentPath, async route => {
+    if (route.request().method() === "PUT") { puts++; await held; }
+    return route.continue();
+  });
+  await editor.fill("Only edit");
+  await expect.poll(() => puts).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expectCachedEdits(page, "Only edit");
+  release();
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Only edit");
+  await expectCachedEdits(page, "Only edit", false);
+});
 test("a recovery copy never silently revives a document moved to trash elsewhere", async ({ page, context, request }) => {
   const { id } = await seed(request); await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Document body" })).toBeVisible();

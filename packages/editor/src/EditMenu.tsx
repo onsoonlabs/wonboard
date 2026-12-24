@@ -4,7 +4,7 @@ import type { Locale } from "@wonboard/document";
 import { translator, type MessageKey } from "@wonboard/locales";
 import { Icon } from "./icons";
 import { looksLikeMarkdown, markdownToHtml } from "./markdown";
-import { applyVariant, currentVariant, hasTextSelection, isBlockType, turnInto, turnIntoTypes, unwrapTextBox, variants } from "./blockActions";
+import { applyVariant, currentVariant, hasTextSelection, isBlockType, selectionHasFiles, turnInto, turnIntoTypes, unwrapTextBox, variants } from "./blockActions";
 
 /** 데스크톱 앱만 주는 기능. 웹에는 Shift+우클릭으로 여는 브라우저 메뉴가 같은 일을 한다. */
 export type DesktopEditing = {
@@ -91,7 +91,7 @@ export function EditMenu({ editor, locale, target, desktop, onClose }: {
       {options.icon ? <Icon name={options.icon} /> : null}<span>{label}</span>
     </button>
   );
-  const table = editor.isActive("table");
+  const table = editor.isActive("table"), hasFiles = selectionHasFiles(editor);
   return (
     <div ref={menu} className="edit-menu" role="menu" aria-label={t("editMenu")} style={position} onKeyDown={onKeyDown}>
       {target.word && desktop ? (
@@ -127,8 +127,8 @@ export function EditMenu({ editor, locale, target, desktop, onClose }: {
       <hr />
       <div role="group" aria-label={t("turnInto")}>
         <p className="edit-menu-note">{t("turnInto")}</p>
-        {turnIntoTypes.map(type => <div key={type}>{item(headingLabel(t, type), () => run(() => turnInto(editor, type)),
-          { pressed: isBlockType(editor, type), icon: type.startsWith("heading") ? "heading" : type })}</div>)}
+        {turnIntoTypes.map(type => <div key={type}>{item(<>{headingLabel(t, type)}{type === "codeBlock" && hasFiles ? <small>{t("codeBlockHasFiles")}</small> : null}</>, () => run(() => turnInto(editor, type)),
+          { disabled: type === "codeBlock" && hasFiles, pressed: isBlockType(editor, type), icon: type.startsWith("heading") ? "heading" : type })}</div>)}
       </div>
       {editor.isActive("textBox") ? <>{item(t("removeTextBox"), () => run(() => unwrapTextBox(editor)))}</> : null}
       {table ? (

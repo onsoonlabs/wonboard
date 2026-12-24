@@ -893,6 +893,7 @@
 .edit-menu button:focus-visible { background: #f0f0f0; }
 .edit-menu button[aria-pressed="true"] { color: var(--wb-accent); font-weight: 600; }
 .edit-menu button svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.edit-menu button small { display: block; color: #666; font-size: 12px; }
 .edit-menu hr { border: 0; border-top: 1px solid #eee; margin: 4px 0; }
 .edit-menu-row { display: flex; gap: 2px; }
 .edit-menu-row button { width: auto; min-width: 32px; justify-content: center; }

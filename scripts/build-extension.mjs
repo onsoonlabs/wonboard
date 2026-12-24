@@ -1,13 +1,13 @@
 // Builds the browser extension into dist-extension/{chrome,whale,safari} and a ZIP for
 // each. The editor page is built once; each folder adds its own manifest.json.
 import { build } from "vite";
-import { execFileSync } from "node:child_process";
 import { cpSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extensionManifest, targets } from "../apps/extension/manifests.mjs";
+import { cleanOutput, zipFolder } from "./extension-output.mjs";
 
 const out = "dist-extension";
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-rmSync(out, { recursive: true, force: true });
+cleanOutput(out);
 await build({ configFile: "vite.extension.config.ts", mode: "extension", logLevel: "warn" });
 // 글꼴 샌드박스 페이지(출처가 "null")는 모듈 스크립트를 싣지 못하므로 일반 스크립트(IIFE)로 따로 만든다.
 await build({ configFile: false, logLevel: "warn", build: { outDir: `${out}/.page`, emptyOutDir: false,
@@ -33,8 +33,7 @@ for (const target of targets) {
   if (!manifest.sandbox) for (const file of ["font-sandbox.html", "font-sandbox.js"]) rmSync(`${dir}/${file}`);
   writeFileSync(`${dir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
   const zip = `wonboard-${target}-${version}.zip`;
-  // -X drops extra file attributes so the archive does not depend on this machine.
-  execFileSync("zip", ["-qrX", `../${zip}`, "."], { cwd: dir });
+  zipFolder(dir, `${out}/${zip}`);
   console.log(`${dir}  ${out}/${zip}  ${(statSync(`${out}/${zip}`).size / 1024 / 1024).toFixed(2)} MiB`);
 }
 rmSync(`${out}/.page`, { recursive: true, force: true });

@@ -19,6 +19,7 @@ Wonboard는 글과 사진을 한곳에서 작성하고 보관한 뒤, 원하는 
 - **확장을 지우면 그 안의 글과 파일도 지워집니다.** 지우기 전에 「PC 저장」의 「모든 글 백업」과 「파일 보관함」의 「보관함 백업」을 둘 다 받으세요. 담기는 것과 되찾는 방법은 [지우기 전에 받을 백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)에 있습니다.
 - **브라우저 사이에는 자동 동기화가 없습니다.** 크롬에서 쓴 글을 Safari로 옮길 때도 ZIP 백업을 씁니다.
 - **Safari판은 PDF를 바로 내려받지 못합니다.** 「PC 저장」이 인쇄 창을 안내하고, 인쇄 창에서 「PDF로 저장」을 고릅니다. 워드·텍스트·마크다운·ZIP은 다른 브라우저와 같습니다.
+- 심사를 기다리지 않고 소스로 직접 빌드해 열려면 [확장을 직접 빌드해 열기](#확장을-직접-빌드해-열기-chrome)를 보세요. 개발에 익숙한 사람을 위한 방법입니다.
 - iPhone·iPad의 Safari 확장은 TestFlight 베타에서 확인한 뒤에 엽니다. 아직 실기기에서 확인한 적이 없습니다.
 - 확장이 쓰는 권한은 저장 한도를 없애는 `unlimitedStorage`와 크롬의 사이드 패널(`sidePanel`)뿐입니다. 웹 페이지를 읽거나 바꾸는 권한은 없습니다.
 
@@ -185,6 +186,18 @@ pnpm test:e2e
 ```
 
 Web E2E tests start their own server and fail if the port is busy. To use a different port, run `WONBOARD_E2E_PORT=5183 pnpm test:e2e` (default 5173).
+
+### 확장을 직접 빌드해 열기 (Chrome)
+
+스토어 심사를 기다리지 않고 지금 소스를 써 보는 방법입니다. Node.js(버전은 `package.json`의 `engines`)만 있으면 되고, 위의 로컬 웹 로그인 설정(`.env.local`)은 필요 없습니다.
+
+1. 저장소 폴더에서 `npx -y pnpm@11.19.0 install --frozen-lockfile` 다음 `npx -y pnpm@11.19.0 build:extension`을 실행합니다.
+2. Chrome에서 시험용 프로필을 새로 만들고 `chrome://extensions`를 엽니다. 평소 쓰는 원보드와 글이 섞이지 않습니다.
+3. 「개발자 모드」를 켜고 「압축해제된 확장 프로그램을 로드합니다」를 눌러 `dist-extension/chrome` 폴더를 고릅니다.
+4. 도구 막대의 원보드 단추를 누르면 사이드 패널에 열립니다.
+5. 소스를 고친 뒤에는 다시 빌드하고, 확장 목록의 **같은 카드**에서 새로고침을 누릅니다. 카드를 지우면 그 안의 글도 지워집니다.
+
+자동 시험은 셋입니다. `pnpm test:e2e`는 로컬 웹, `pnpm test:extension`은 먼저 빌드한 확장, `pnpm test:sites`는 Sites판을 봅니다.
 
 The browser extension is the main edition; the experimental Sites edition remains for hosted sharing. Store submission steps are in the Korean [store submission guide](docs/install/store-submission.md). The earlier [storage decision record](docs/planning/storage-decision.md) preserves historical alternatives, not the current installation experience.
 

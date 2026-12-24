@@ -4,13 +4,14 @@
 
 ## 0. 꾸러미 만들기
 
-저장소에서 다음을 실행한다.
+저장소에서 다음을 실행한다. 첫 줄은 처음 한 번과 의존성이 바뀐 뒤에만 필요하다. Node.js 버전은 `package.json`의 `engines`를 따른다.
 
 ```bash
+npx -y pnpm@11.19.0 install --frozen-lockfile
 npx -y pnpm@11.19.0 build:extension
 ```
 
-끝나면 `dist-extension/store/`에 제출할 것이 모두 모인다. 이 폴더는 빌드할 때마다 새로 만들어지고 git에는 올라가지 않는다. 글의 원본은 `apps/extension/store/`에 있으니 고칠 때는 그쪽을 고치고 다시 빌드한다.
+끝나면 `dist-extension/store/`에 제출할 것이 모두 모인다. 이 폴더와 브라우저별 폴더, ZIP은 빌드할 때마다 새로 만들어지고 git에는 올라가지 않는다. 아래 3-1에서 만드는 Xcode 프로젝트와 앱(`safari-xcode`, `safari-app`, `safari-app-signed`)은 지우지 않는다. 글의 원본은 `apps/extension/store/`에 있으니 고칠 때는 그쪽을 고치고 다시 빌드한다.
 
 | 파일 | 쓰는 곳 |
 | --- | --- |
@@ -67,6 +68,7 @@ Apple Developer Program은 이미 가입돼 있다(2026년 6월쯤, 갱신 2027�
    ```bash
    xcrun safari-web-extension-packager dist-extension/safari --project-location dist-extension/safari-xcode --app-name Wonboard --bundle-identifier io.github.jiwonschol.Wonboard --copy-resources --no-open --no-prompt --force
    ```
+   `--force`는 이미 있는 Xcode 프로젝트를 덮어쓴다. 프로젝트를 직접 고쳤다면 먼저 다른 곳에 복사해 둔다. 확장을 다시 빌드해도 Xcode 프로젝트에 복사된 파일은 옛것 그대로이므로, 새 내용을 넣으려면 이 명령을 다시 실행한다.
 2. Mac 앱을 빌드한다. `<팀 ID>`는 developer.apple.com → Account → Membership details의 Team ID(영문·숫자 10자)다. Apple Development 인증서로 서명하면 Safari가 「서명되지 않은 확장 허용」 없이도 확장을 보여 준다.
    ```bash
    xcodebuild -project dist-extension/safari-xcode/Wonboard/Wonboard.xcodeproj -scheme "Wonboard (macOS)" -configuration Debug -derivedDataPath dist-extension/safari-app-signed -allowProvisioningUpdates DEVELOPMENT_TEAM=<팀 ID> build
@@ -110,5 +112,5 @@ Apple Developer Program은 이미 가입돼 있다(2026년 6월쯤, 갱신 2027�
 ## 4. 다음 버전을 올릴 때
 
 1. `package.json`의 `version`을 바꾸고 `npx -y pnpm@11.19.0 build:site --write-tag`로 버전 문자열을 맞춘다. 확장 매니페스트의 `version`은 `0.2.0-beta.1` → `0.2.0.1`처럼 숫자만 남긴 값이 자동으로 들어간다. 스토어는 이전보다 큰 숫자만 받는다.
-2. `build:extension`을 다시 돌리고, 크롬은 「Package」 → 「Upload new package」, 웨일은 같은 앱의 새 버전 등록, App Store는 Packager에 새 ZIP을 올린다.
+2. `build:extension`을 다시 돌리고(3-1의 Xcode 프로젝트를 쓴다면 포장 명령도 다시), 크롬은 「Package」 → 「Upload new package」, 웨일은 같은 앱의 새 버전 등록, App Store는 Packager에 새 ZIP을 올린다.
 3. 권한이 바뀌었으면 크롬 「Privacy」의 권한 사유와 `privacy-practices.md`를 함께 바꾼다.

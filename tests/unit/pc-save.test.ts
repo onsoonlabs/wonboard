@@ -38,6 +38,18 @@ describe("PC 저장: 텍스트", () => {
 });
 
 describe("PC 저장: 마크다운", () => {
+  it("백틱 묶음이 많은 인라인 코드를 백틱 두 개로 감싼다", async () => {
+    const value = "`x".repeat(160_000);
+    const draft = await draftWith([paragraph(text(value, { type: "code" }))]);
+    expect(await (await markdownFile(draft)).blob.text()).toBe("# 제주 여행\n\n`` " + value + " ``\n");
+  });
+
+  it("백틱 묶음이 많은 코드 블록을 백틱 세 개로 감싼다", async () => {
+    const value = "`x".repeat(160_000);
+    const draft = await draftWith([{ type: "codeBlock", content: [text(value)] }]);
+    expect(await (await markdownFile(draft)).blob.text()).toBe("# 제주 여행\n\n```\n" + value + "\n```\n");
+  });
+
   it("코드 블록의 모든 지원 줄바꿈을 같은 규칙으로 나누고 끝에 빈 줄을 더하지 않는다", async () => {
     for (const ending of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {
       const draft = await draftWith([{ type: "codeBlock", attrs: { language: "txt" }, content: [text(`a${ending}b${ending}`)] }]);

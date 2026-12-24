@@ -46,7 +46,7 @@ export async function duplicateThenDeleteSource(page: Page) {
   await checkPost();
 }
 
-export async function checkDuplicateFailure(page: Page) {
+export async function checkDuplicateFailure(page: Page, stage = "copy") {
   await page.goto("/");
   const title = page.getByRole("textbox", { name: "Add title" });
   const body = page.getByRole("textbox", { name: "Document body" });
@@ -54,7 +54,16 @@ export async function checkDuplicateFailure(page: Page) {
   await expect(page.locator(".save-state")).toHaveText(/^Saved /);
   await body.fill("Latest edits");
   await page.getByRole("button", { name: "Duplicate post" }).click();
-  await expect(page.getByRole("alert")).toContainText("Could not save");
+  if (stage === "source") await expect(page.getByRole("alert")).toContainText("Could not save");
+  else {
+    // 원본은 저장돼 있다. 복제만 실패했다고 알리고, 알림은 닫을 수 있다.
+    const notice = page.getByRole("status").filter({ hasText: "Could not duplicate" });
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".save-state")).toHaveText(/^Saved /);
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toHaveCount(0);
+  }
   await expect(page.locator(".document-list > button")).toHaveCount(1);
   await expect(page.locator('.document-list [aria-current="page"] strong')).toHaveText("Original");
   await expect(title).toHaveValue("Original");

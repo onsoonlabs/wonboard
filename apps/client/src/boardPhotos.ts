@@ -49,7 +49,7 @@ export async function photoZip(draft: Draft, names: Map<string, string>, posts: 
   const files: Record<string, Uint8Array> = {};
   const photos = new Map<string, Uint8Array>();
   // 압축 없이 묶는 ZIP은 끝 레코드 22바이트에 파일마다 두 헤더(30, 46바이트)와 이름 두 벌이 더해진다.
-  let total = 22;
+  let total = 22, count = 0;
   const encoder = new TextEncoder();
   for (const [index, post] of posts.entries()) {
     const folder = posts.length > 1 ? `part-${index + 1}/` : "";
@@ -63,7 +63,8 @@ export async function photoZip(draft: Draft, names: Map<string, string>, posts: 
       }
       const path = folder + names.get(id)!;
       total += bytes.byteLength + 30 + 46 + 2 * encoder.encode(path).byteLength;
-      if (total > limits.archiveBytes) throw new DocumentError("archiveLimit");
+      // 일반 ZIP은 파일 수를 두 바이트로 적는다. 0xffff부터는 다른 형식이 필요해, 넘기면 빈 파일로 읽힌다.
+      if (total > limits.archiveBytes || ++count >= 0xffff) throw new DocumentError("archiveLimit");
       files[path] = bytes;
     }
   }

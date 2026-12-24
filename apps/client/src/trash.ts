@@ -15,8 +15,11 @@ export function findLatestActiveDraft(drafts: Draft[]): Draft | undefined {
 export function latestActiveDraft(drafts: Draft[], locale: Locale): Draft {
   return findLatestActiveDraft(drafts) ?? newDraft(locale);
 }
-/** fileIds에는 새로 정한 첨부 ID가 남는다. 같은 원본을 다시 복제할 때 넘기면 이미 올린 첨부를 그대로 쓴다. */
-export function recoveredDraft(value: Draft, fileIds = new Map<string, string>()): Draft {
+/** 새 글에 쓸 ID. 저장에 실패해 다시 시도할 때 넘기면 이미 올린 첨부와 저장된 글을 그대로 쓴다. */
+export type NewIds = { documentId: string; files: Map<string, string> };
+export const newIds = (): NewIds => ({ documentId: crypto.randomUUID(), files: new Map() });
+export function recoveredDraft(value: Draft, ids = newIds()): Draft {
+  const fileIds = ids.files;
   const { trashedAt: _trashedAt, ...document } = value.document;
   let content = document.content, files = document.files, blobs = value.blobs;
   let supported = true;
@@ -33,6 +36,6 @@ export function recoveredDraft(value: Draft, fileIds = new Map<string, string>()
     files = Object.fromEntries(Object.entries(files).map(([id, file]) => [fileIds.get(id)!, { ...file, id: fileIds.get(id)! }]));
     blobs = Object.fromEntries(Object.entries(blobs).map(([id, blob]) => [fileIds.get(id) ?? id, blob]));
   }
-  return { ...value, blobs, document: { ...document, content, ...(files ? { files } : {}), documentId: crypto.randomUUID(), revision: 0,
+  return { ...value, blobs, document: { ...document, content, ...(files ? { files } : {}), documentId: ids.documentId, revision: 0,
     updatedAt: new Date().toISOString() } };
 }

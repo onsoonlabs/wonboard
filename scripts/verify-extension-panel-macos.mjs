@@ -24,11 +24,21 @@ async function connect(url) {
   socket.onmessage = ({ data }) => {
     const { id, result, error } = JSON.parse(data), call = pending.get(id);
     pending.delete(id);
+    clearTimeout(call?.timer);
     if (error) call?.fail(new Error(error.message)); else call?.done(result);
   };
+  // 패널이 먼저 사라지거나 답이 없으면 기다리지 않고 실패로 끝낸다.
+  let open = true;
+  socket.onclose = () => {
+    open = false;
+    for (const { fail, timer } of pending.values()) { clearTimeout(timer); fail(new Error(`연결이 끊겼습니다: ${url}`)); }
+    pending.clear();
+  };
   const send = (method, params = {}) => new Promise((done, fail) => {
-    pending.set(++last, { done, fail });
-    socket.send(JSON.stringify({ id: last, method, params }));
+    if (!open) return fail(new Error(`연결이 끊겼습니다: ${url}`));
+    const id = ++last, timer = setTimeout(() => { pending.delete(id); fail(new Error(`답이 없습니다: ${method}`)); }, 30000);
+    pending.set(id, { done, fail, timer });
+    socket.send(JSON.stringify({ id, method, params }));
   });
   const evaluate = async (expression, userGesture = false) => {
     const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, userGesture, awaitPromise: true, returnByValue: true });

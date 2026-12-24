@@ -86,6 +86,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   }
   const running = useRef<Promise<boolean> | null>(null);
   const recoveryWrite = useRef<{ draft: Draft; token: Promise<string> } | null>(null);
+  const recoveryTokens = useRef(new WeakMap<Draft, string>());
   const recoveryFailed = useRef(false);
   const frozen = useRef(false);
   const disconnected = useRef(false);
@@ -242,19 +243,27 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   }, []);
 
   // 서버 저장이 늦거나 실패해도 최신 편집분이 브라우저에 남도록 복구본은 저장과 따로 쓴다.
-  // 같은 초안을 다시 부르면 이미 쓴 복구본의 토큰을 돌려줘, 저장이 끝난 뒤 그 복구본만 지울 수 있다.
+  // 같은 초안이라도 쓰는 중일 때만 합친다. 끝난 쓰기는 사본이 아직 남아 있다는 증거가 아니어서 다시 쓴다.
+  // 마지막에 쓴 토큰을 초안에 묶어 두고, 저장이 끝나면 그 복구본만 지운다.
   const keepRecovery = useCallback((value: Draft) => {
     if (recoveryWrite.current?.draft !== value) {
       const write = { draft: value, token: cacheRecovery(value) };
       recoveryWrite.current = write;
-      write.token.then(() => { if (recoveryWrite.current === write) recoveryFailed.current = false; }, () => {
+      const settle = (failed: boolean) => {
         if (recoveryWrite.current !== write) return;
         recoveryWrite.current = null;
-        recoveryFailed.current = true;
-      });
+        recoveryFailed.current = failed;
+      };
+      // 다시 쓰기가 실패하면 먼저 쓴 사본이 그대로 있으므로 그 토큰을 남겨 둔다.
+      write.token.then(token => { recoveryTokens.current.set(value, token); settle(false); }, () => settle(true));
     }
     return recoveryWrite.current!.token;
   }, []);
+  async function forgetRecovery(value: Draft) {
+    if (recoveryWrite.current?.draft === value) await recoveryWrite.current.token.catch(() => {});
+    const token = recoveryTokens.current.get(value);
+    if (token) await discardRecovery(value.document.documentId, token);
+  }
   const save = useCallback(async (checkpoint = false): Promise<boolean> => {
     if (running.current) {
       const ok = await running.current;
@@ -270,10 +279,9 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     const snapshot = current.current;
     const sequence = change.current;
     setStatus("saving");
-    let cacheToken: string | undefined;
     const task = (async () => {
       if (storageMode === "sites") {
-        cacheToken = await keepRecovery(snapshot).catch(() => undefined);
+        await keepRecovery(snapshot).catch(() => {});
       }
       return db.current!.save(snapshot, snapshot.document.revision);
     })()
@@ -287,8 +295,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
             (d) => d.document.documentId !== result.document.documentId,
           ),
         ]);
-        if (cacheToken && change.current === sequence)
-          void discardRecovery(snapshot.document.documentId, cacheToken).catch(() => {});
+        if (change.current === sequence) void forgetRecovery(snapshot).catch(() => {});
         setStatus(change.current === sequence ? "saved" : "unsaved");
         setError("");
         return true;

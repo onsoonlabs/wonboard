@@ -248,6 +248,7 @@ export const en = {
   loginLocalHint:
     "Single-user test login · stays signed in for 8 hours. Documents and photos stay in this browser. They are not encrypted or synced.",
   logout: "Log out",
+  logoutRecoveryPending: "Before you log out, recover or discard the unsaved edits below. Logging out removes them from this browser.",
   logoutFailed: "Could not log out. Check the local server and try again.",
   logoutSaveFailed:
     "Could not save before logging out. Download a backup before closing this tab.",
@@ -723,6 +724,7 @@ export const ko: Record<MessageKey, string> = {
   loginLocalHint:
     "1인용 테스트 로그인 · 8시간 유지. 글과 사진은 이 브라우저에 보관하며, 암호화하거나 다른 기기와 동기화하지 않습니다.",
   logout: "로그아웃",
+  logoutRecoveryPending: "로그아웃하면 아래의 저장하지 못한 편집이 이 브라우저에서 지워집니다. 먼저 복구하거나 버려 주세요.",
   logoutFailed:
     "로그아웃하지 못했어요. 로컬 서버를 확인한 뒤 다시 시도해주세요.",
   logoutSaveFailed:

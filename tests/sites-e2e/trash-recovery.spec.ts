@@ -368,6 +368,58 @@ test("leaving the page during a save does not leave a copy of saved work behind"
   await expect.poll(async () => JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Only edit");
   await expectCachedEdits(page, "Only edit", false);
 });
+test("signing out waits until a copy that could not be recovered is recovered or discarded", async ({ page, context, request }) => {
+  await seed(request); await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Document body" })).toContainText("Saved original");
+  await failDocumentPuts(page);
+  await page.getByRole("textbox", { name: "Document body" }).fill("Only copy");
+  await expect(page.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(page, "Only copy");
+  await page.close();
+  page = await context.newPage();
+  let signOuts = 0;
+  await page.route("**/signout-with-chatgpt**", route => { signOuts++; return route.fulfill({ body: "signed out" }); });
+  await failDocumentPuts(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Recover edits", exact: true }).click();
+  await expect(page.locator(".notice.error")).toBeVisible();
+  const signOut = page.getByRole("button", { name: "Log out", exact: true });
+  await signOut.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Before you log out" })).toBeVisible();
+  await expectCachedEdits(page, "Only copy");
+  expect(signOuts).toBe(0);
+  await page.getByRole("button", { name: "Discard copy", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Before you log out" })).toHaveCount(0);
+  await signOut.click();
+  await expect(page.getByText("signed out", { exact: true })).toBeVisible();
+  expect(signOuts).toBe(1);
+});
+test("a failed save writes its recovery copy again on retry and when the page is hidden", async ({ page, request }) => {
+  await seed(request); await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Document body" });
+  await expect(editor).toContainText("Saved original");
+  await failDocumentPuts(page);
+  await editor.fill("Keep me");
+  await expect(page.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(page, "Keep me");
+  // 브라우저가 저장소를 비운 상황. 화면의 글은 그대로 있다.
+  const evict = () => page.evaluate(async () => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    await (await import(moduleUrl)).clearRecovery();
+  });
+  await evict();
+  await expectCachedEdits(page, "Keep me", false);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expectCachedEdits(page, "Keep me");
+  await expect(page.locator(".save-state")).toHaveText("Unsaved changes");
+  await evict();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expectCachedEdits(page, "Keep me");
+  await page.unroute(documentPath);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved to my Site");
+  await expectCachedEdits(page, "Keep me", false);
+});
 test("a recovery copy never silently revives a document moved to trash elsewhere", async ({ page, context, request }) => {
   const { id } = await seed(request); await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Document body" })).toBeVisible();

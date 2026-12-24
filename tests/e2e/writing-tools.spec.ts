@@ -1,5 +1,20 @@
 import { test, expect } from "./fixtures";
 
+test("replace all preserves combining marks and following text and undoes in one step", async ({ page }) => {
+  await page.goto("/");
+  const body = page.getByRole("textbox", { name: "Document body" });
+  const original = "q 앞 q\u0301\u0301뒤 q 끝";
+  await body.fill(original);
+  await body.press("ControlOrMeta+f");
+  const find = page.getByRole("search", { name: "Find" });
+  await find.getByRole("textbox", { name: "Find" }).fill("q");
+  await find.getByRole("textbox", { name: "Replace with" }).fill("x");
+  await find.getByRole("button", { name: "Replace all" }).click();
+  await expect(body).toHaveText("x 앞 q\u0301\u0301뒤 x 끝");
+  await body.press("ControlOrMeta+z");
+  await expect(body).toHaveText(original);
+});
+
 test("new drafts use Nanum Myeongjo and supplemental font notice is acknowledged once", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));

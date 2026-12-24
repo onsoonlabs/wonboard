@@ -1,12 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
+import { EditorState, TextSelection, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
+import { history, undo, redo } from "../../packages/editor/node_modules/@tiptap/pm/dist/history/index.js";
+import { DocumentLimits } from "../../packages/editor/src";
+import { FileNode } from "../../packages/editor/src/FileNode";
 import StarterKit from "../../packages/editor/node_modules/@tiptap/starter-kit/dist/index.js";
 import {
   exportBackup,
   importBackup,
   newDraft,
   plainText,
+  sha256,
   validateDocument,
   type ContentNode,
 } from "@wonboard/document";
@@ -15,7 +20,8 @@ import { TextBox, tableExtensions } from "../../packages/editor/src/blocks";
 import { TextStyle } from "../../packages/editor/src/TextStyle";
 import { matchesInsertType } from "../../packages/editor/src/blockActions";
 import { looksLikeMarkdown, markdownToHtml } from "../../packages/editor/src/markdown";
-import { findMatches } from "../../packages/editor/src/find";
+import { Decoration } from "../../packages/editor/node_modules/@tiptap/pm/dist/view/index.js";
+import { Find, findKey, findMatches } from "../../packages/editor/src/find";
 
 const paragraph = (text: string): ContentNode => ({ type: "paragraph", content: [{ type: "text", text }] });
 const cell = (type: string, text: string, attrs: Record<string, unknown> = {}): ContentNode => ({
@@ -38,6 +44,57 @@ const withContent = (...content: ContentNode[]) => {
   draft.document.content = { type: "doc", content };
   return draft;
 };
+
+describe("첨부가 든 문단의 서식", () => {
+  const schema = getSchema([StarterKit, TextStyle, FileNode]);
+  const plugins = DocumentLimits.config.addProseMirrorPlugins as () => Plugin[];
+
+  it("저장된 굵게는 첨부에서만 지우고 일반 입력과 줄바꿈에는 정리 작업을 더하지 않는다", () => {
+    const initial = EditorState.create({ schema, plugins: plugins() });
+    const bold = schema.mark("bold");
+    const stored = initial.applyTransaction(initial.tr.addStoredMark(bold));
+    expect(stored.transactions).toHaveLength(1);
+    const typed = stored.state.applyTransaction(stored.state.tr.insertText("가"));
+    expect(typed.transactions).toHaveLength(1);
+    const line = typed.state.applyTransaction(typed.state.tr.replaceSelectionWith(schema.node("hardBreak")));
+    expect(line.transactions).toHaveLength(1);
+    expect(line.state.doc.firstChild!.lastChild!.marks).toEqual([bold]);
+    validateDocument(withContent(line.state.doc.firstChild!.toJSON()).document);
+    const file = schema.node("fileRef", { fileId: "report", label: "보고서" });
+    const insert = stored.state.tr.replaceSelectionWith(file);
+    expect(insert.doc.firstChild!.firstChild!.marks).toEqual([bold]);
+    expect(stored.state.apply(insert).doc.firstChild!.firstChild!.eq(file)).toBe(true);
+  });
+
+  it.each([
+    ["bold", {}], ["textStyle", { color: "#123456" }], ["link", { href: "https://example.com" }],
+  ] as const)("%s 서식은 앞뒤 글자에만 남고 백업과 실행 취소가 된다", async (name, attrs) => {
+    const file = { type: "fileRef", attrs: { fileId: "report", label: "보고서" } };
+    const draft = withContent({ type: "paragraph", content: [
+      { type: "text", text: "앞" }, file, { type: "text", text: "뒤" },
+    ] });
+    const blob = new Blob(["abc"], { type: "text/plain" });
+    draft.blobs.report = blob;
+    draft.document.files = { report: { id: "report", originalName: "report.txt", mime: blob.type, size: blob.size, sha256: await sha256(await blob.arrayBuffer()) } };
+    const doc = schema.nodeFromJSON(draft.document.content);
+    const selection = TextSelection.create(doc, 1, 4);
+    const initial = EditorState.create({ doc, selection, plugins: [...plugins(), history()] });
+    const mark = schema.mark(name, attrs);
+    const formatted = initial.apply(initial.tr.addMark(selection.from, selection.to, mark));
+    draft.document.content = formatted.doc.toJSON();
+    validateDocument(draft.document);
+    expect(draft.document.content.content![0].content).toEqual([
+      { type: "text", text: "앞", marks: [mark.toJSON()] }, file, { type: "text", text: "뒤", marks: [mark.toJSON()] },
+    ]);
+    expect(formatted.selection.eq(selection)).toBe(true);
+    expect((await importBackup(await exportBackup(draft))).document).toEqual(draft.document);
+    let state = formatted;
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(doc)).toBe(true);
+    expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(formatted.doc)).toBe(true);
+  });
+});
 
 describe("글상자와 표가 문서 형식을 통과한다", () => {
   it("저장·백업을 거쳐도 그대로 남는다", async () => {
@@ -125,12 +182,94 @@ describe("`/` 메뉴 거르기", () => {
 });
 
 describe("본문 찾기", () => {
+  const schema = getSchema([StarterKit]);
+  function searchState() {
+    const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph("가가가 나")] });
+    const plugins = (Find.config.addProseMirrorPlugins as () => Plugin[])();
+    const state = EditorState.create({ doc, plugins });
+    return state.apply(state.tr.setMeta(findKey, { query: "가", current: 0 }));
+  }
+  it("앞뒤로 이동할 때 다시 정규화하지 않고 현재 항목 하나만 구분한다", () => {
+    let state = searchState();
+    const { matches } = findKey.getState(state)!;
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      for (const current of [1, 2, 0, 2, 1]) {
+        state = state.apply(state.tr.setMeta(findKey, { current }));
+        const next = findKey.getState(state)!;
+        expect(normalize).not.toHaveBeenCalled();
+        expect(next.matches).toBe(matches);
+        expect(next.decorations.find()).toEqual(matches.map(({ from, to }, i) =>
+          Decoration.inline(from, to, { class: i === current ? "find-match find-current" : "find-match" })));
+      }
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+  it("검색어가 바뀌거나 본문과 현재 항목이 함께 바뀌면 다시 찾는다", () => {
+    let state = searchState();
+    state = state.apply(state.tr.setMeta(findKey, { query: "나" }));
+    expect(findKey.getState(state)!.matches).toEqual([{ from: 5, to: 6 }]);
+    state = state.apply(state.tr.insertText("나", 1).setMeta(findKey, { current: 1 }));
+    expect(findKey.getState(state)).toMatchObject({
+      current: 1, matches: [{ from: 1, to: 2 }, { from: 6, to: 7 }],
+    });
+  });
   it("조합형으로 들어온 한글과 악센트도 찾고, 문서의 실제 자리를 가리킨다", () => {
-    const schema = getSchema([StarterKit]);
     const decomposed = "푸른 하늘 café".normalize("NFD");
     const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph(decomposed)] });
     const [sky] = findMatches(doc, "하늘"), [cafe] = findMatches(doc, "CAFÉ");
     expect(doc.textBetween(sky.from, sky.to)).toBe("하늘".normalize("NFD"));
     expect(doc.textBetween(cafe.from, cafe.to)).toBe("café".normalize("NFD"));
+  });
+  it.each([
+    ["Aᅡ뒤", "a", ["A"]],
+    ["Aᅡ뒤", "ᅡ뒤", ["ᅡ뒤"]],
+    ["q\u0301\u0301뒤", "\u0301", []],
+    ["q\u0301뒤 q", "q", ["q"]],
+    ["q\u0301\u0301뒤", "Q\u0301\u0301", ["q\u0301\u0301"]],
+    ["é e\u0301", "e", []],
+    ["각".normalize("NFD"), "가", []],
+    ["가각", "가각".normalize("NFD"), ["가각"]],
+    ["İA i\u0307A", "İA", ["İA"]],
+    ["İA i\u0307A", "İa", ["İA"]],
+    ["ΟΣΑ οσ ος", "οσ", ["ΟΣ", "οσ", "ος"]],
+    ["ΟΣΑ", "ΟΣ", ["ΟΣ"]],
+    ["🙂👩‍💻끝", "👩‍💻끝", ["👩‍💻끝"]],
+    ["👩‍💻", "👩", []],
+    ["👩‍👩👩👩", "👩👩", ["👩👩"]],
+    ["🙂", "\ud83d", []],
+  ] as const)("‘%s’에서 ‘%s’와 맞는 온전한 글자만 찾는다", (text, query, expected) => {
+    const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph(text)] });
+    expect(findMatches(doc, query).map(({ from, to }) => doc.textBetween(from, to))).toEqual(expected);
+  });
+  it("서식이 달라도 이어서 찾고, 줄바꿈에서 끊고, 본문에 쓴 U+FFFC만 찾는다", () => {
+    const doc = schema.node("doc", null, schema.node("paragraph", null, [
+      schema.text("A"), schema.text("b", [schema.mark("bold")]), schema.node("hardBreak"), schema.text("c\ufffc"),
+    ]));
+    expect(findMatches(doc, "ab")).toEqual([{ from: 1, to: 3 }]);
+    expect(findMatches(doc, "\ufffc")).toEqual([{ from: 5, to: 6 }]);
+    expect(findMatches(doc, "b\ufffcc")).toEqual([]);
+    expect(findMatches(doc, "bc")).toEqual([]);
+  });
+  it("여러 문자를 섞어도 찾은 범위는 겹치지 않고 원문이 검색어와 일치한다", () => {
+    let seed = 42;
+    const parts = ["가", "각", "ᄀ", "ᅡ", "ᆨ", "A", "q", "\u0301", "🙂", "\ufffc", null];
+    const pick = () => parts[(seed = seed * 16807 % 2147483647) % parts.length];
+    for (let i = 0; i < 40; i++) {
+      const nodes = Array.from({ length: 30 }, () => {
+        const text = pick();
+        return text ? schema.text(text) : schema.node("hardBreak");
+      });
+      const doc = schema.node("doc", null, schema.node("paragraph", null, nodes));
+      const query = pick() ?? "가각";
+      let end = 0;
+      for (const { from, to } of findMatches(doc, query)) {
+        expect(from).toBeGreaterThanOrEqual(end);
+        expect(to).toBeGreaterThan(from);
+        expect(doc.textBetween(from, to, undefined, "\0").normalize("NFC").toLowerCase()).toBe(query.normalize("NFC").toLowerCase());
+        end = to;
+      }
+    }
   });
 });

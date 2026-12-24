@@ -8,45 +8,80 @@ export type Match = { from: number; to: number };
 type FindState = { query: string; current: number; matches: Match[]; decorations: DecorationSet };
 export const findKey = new PluginKey<FindState>("wonboardFind");
 
-// 사진·파일 같은 글자 아닌 칸은 한 글자 자리로 채워, 문자열 위치가 문서 위치와 1:1이 되게 한다.
-const leaf = "￼";
-const fold = (text: string) => {
-  const lower = text.toLowerCase();
-  return lower.length === text.length ? lower : text;
-};
-// 조합형으로 들어온 한글·악센트(é = e + ́)도 찾도록 NFC로 맞춘다. 결합 문자까지를 한 조각으로
-// 정규화하고, 조각마다 원래 위치를 기억해 강조와 바꾸기가 문서의 실제 자리를 가리키게 한다.
-function normalized(text: string) {
-  let value = "";
-  const starts: number[] = [], ends: number[] = [];
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// 그리스어 σ는 단어 끝에서만 ς로 쓰니 같은 글자로 본다.
+const searchValue = (nfc: string) => nfc.toLowerCase().replaceAll("ς", "σ");
+// 소문자로 바꾸면 길이가 달라지는 글자(İ)는 그대로 두고 나머지는 대소문자를 무시한다.
+const fold = (text: string) => Array.from(text, char =>
+  char.toLowerCase().length === char.length ? searchValue(char) : char).join("");
+
+// NFC로 합쳐지거나 소문자로 바꾸며 길이가 달라져도, 한 글자의 양 끝만 원문 위치로 돌려놓는다.
+function boundaries(text: string, nfc: string, value: string) {
+  const offsets: number[] = [];
+  const lowerChangesLength = nfc.length !== value.length;
+  const sameOffsets = text === nfc && !lowerChangesLength;
   let offset = 0;
-  for (const piece of text.match(/[^\p{M}\u1160-\u11ff][\p{M}\u1160-\u11ff]*|[\p{M}\u1160-\u11ff]+/gu) ?? []) {
-    const folded = fold(piece.normalize("NFC"));
-    for (let i = 0; i < folded.length; i++) { starts.push(offset); ends.push(offset + piece.length); }
-    value += folded;
-    offset += piece.length;
+  for (const { segment, index } of graphemes.segment(text)) {
+    offsets[sameOffsets ? index : offset] = index;
+    if (!sameOffsets) {
+      const normalized = segment.normalize("NFC");
+      offset += lowerChangesLength ? normalized.toLowerCase().length : normalized.length;
+    }
   }
-  return { value, starts, ends };
+  offsets[value.length] = text.length;
+  return offsets;
 }
+
 export function findMatches(doc: ProseMirrorNode, query: string): Match[] {
   if (!query) return [];
-  const needle = fold(query.normalize("NFC")), matches: Match[] = [];
+  const nfcQuery = query.normalize("NFC"), needle = searchValue(nfcQuery), expected = fold(nfcQuery);
+  const matches: Match[] = [];
+  function search(text: string, start: number) {
+    const nfc = text.normalize("NFC"), value = searchValue(nfc);
+    let index = value.indexOf(needle);
+    if (index < 0) return;
+    const offsets = boundaries(text, nfc, value);
+    // 소문자 변환이 길이를 바꿀 때만(İ) 후보와 실제 비교가 다를 수 있다.
+    const verify = nfc.length !== value.length || nfcQuery.length !== needle.length;
+    while (index >= 0) {
+      const from = offsets[index], to = offsets[index + needle.length];
+      if (from !== undefined && to !== undefined && (!verify || fold(text.slice(from, to).normalize("NFC")) === expected)) {
+        matches.push({ from: start + from, to: start + to });
+        index = value.indexOf(needle, index + needle.length);
+      } else {
+        index = value.indexOf(needle, index + 1);
+      }
+    }
+  }
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
-    const text = normalized(node.textBetween(0, node.content.size, undefined, leaf));
-    for (let index = text.value.indexOf(needle); index >= 0; index = text.value.indexOf(needle, index + needle.length))
-      matches.push({ from: pos + 1 + text.starts[index], to: pos + 1 + text.ends[index + needle.length - 1] });
+    // 서식만 다른 글자는 이어서 찾고, 사진·줄바꿈 같은 노드에서 끊는다.
+    let text = "", start = pos + 1;
+    node.forEach((child, offset) => {
+      if (child.isText) text += child.text;
+      else {
+        search(text, start);
+        text = "";
+        start = pos + 1 + offset + child.nodeSize;
+      }
+    });
+    search(text, start);
     return false;
   });
   return matches;
 }
+function highlight({ from, to }: Match, current: boolean) {
+  return Decoration.inline(from, to, { class: current ? "find-match find-current" : "find-match" });
+}
+function currentIndex(matches: Match[], current: number) {
+  return Math.max(0, Math.min(current, matches.length - 1));
+}
 function build(doc: ProseMirrorNode, query: string, current: number): FindState {
   const matches = findMatches(doc, query);
-  const index = matches.length ? Math.min(Math.max(current, 0), matches.length - 1) : 0;
+  const index = currentIndex(matches, current);
   return {
     query, current: index, matches,
-    decorations: DecorationSet.create(doc, matches.map((match, i) =>
-      Decoration.inline(match.from, match.to, { class: i === index ? "find-match find-current" : "find-match" }))),
+    decorations: DecorationSet.create(doc, matches.map((match, i) => highlight(match, i === index))),
   };
 }
 export const Find = Extension.create({
@@ -59,7 +94,17 @@ export const Find = Extension.create({
         apply(tr, previous, _old, state) {
           const meta = tr.getMeta(findKey) as Partial<Pick<FindState, "query" | "current">> | undefined;
           if (!meta && !tr.docChanged) return previous;
-          return build(state.doc, meta?.query ?? previous.query, meta?.current ?? previous.current);
+          const query = meta?.query ?? previous.query;
+          const current = meta?.current ?? previous.current;
+          if (tr.docChanged || query !== previous.query) return build(state.doc, query, current);
+
+          const index = currentIndex(previous.matches, current);
+          if (index === previous.current) return previous;
+          const before = previous.matches[previous.current], after = previous.matches[index];
+          const decorations = previous.decorations
+            .remove([highlight(before, true), highlight(after, false)])
+            .add(state.doc, [highlight(before, false), highlight(after, true)]);
+          return { ...previous, current: index, decorations };
         },
       },
       props: { decorations: state => findKey.getState(state)?.decorations },

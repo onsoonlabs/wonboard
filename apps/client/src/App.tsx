@@ -703,14 +703,15 @@ export default function App({
       {logoutHeld && writer.recovery.length > 0 && <div className="notice error" role="alert">{t("logoutRecoveryPending")}
         <button aria-label={t("close")} onClick={() => setLogoutHeld(false)}><Icon name="close" /></button></div>}
       {writer.recovery.map(copy => {
-        const mode = recoveryMode(copy, writer.list.find(d => d.document.documentId === copy.documentId));
+        // 목록을 읽기 전에는 원래 글에 이어 쓸지 새 글로 만들지 알 수 없다. 백업과 버리기만 열어 둔다.
+        const mode = writer.listKnown ? recoveryMode(copy, writer.list.find(d => d.document.documentId === copy.documentId)) : "replace";
         // 제목이 같은 사본이 여럿이면 남긴 시각과 본문 첫머리로 가린다.
         // 새 형식이라 본문을 읽지 못하는 사본은 제목만 보여 준다. 여기서 던지면 정상 글까지 열 수 없다.
         const first = copy.draft.document.schemaVersion === 1 ? excerpt(copy.draft).replace(/\s+/g, " ").trim().slice(0, 40) : "";
         return <div className="notice recovery-notice" role="status" key={copy.token}>
           <span>{t(mode === "replace" ? "recoveryFound" : "recoveryOld")} {copy.draft.document.title || t("untitled")}
             {Number.isFinite(Date.parse(copy.cachedAt)) && <>{" · "}<UpdatedAt value={copy.cachedAt} locale={locale} /></>}{first && ` · ${first}`}</span>
-          <button disabled={busy} onClick={async () => { setBusy(true); try { await writer.recoverCopy(copy); } finally { setBusy(false); } }}>{t(mode === "replace" ? "recoverEdits" : "recoverAsNew")}</button>
+          <button disabled={busy || !writer.listKnown} onClick={async () => { setBusy(true); try { await writer.recoverCopy(copy); } finally { setBusy(false); } }}>{t(mode === "replace" ? "recoverEdits" : "recoverAsNew")}</button>
           <button disabled={busy} onClick={() => void recoveryBackup(copy.draft)}>{t("backup")}</button>
           <button disabled={busy} onClick={() => void writer.discardCopy(copy)}>{t("discardEdits")}</button>
         </div>;

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type BrowserContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { newDraft } from "@wonboard/document";
 
 test("resume retries a remote read interrupted by IME composition", async ({ page, context, request }) => {
@@ -92,3 +92,85 @@ for (const when of ["start", "resume"] as const)
     await expect.poll(async () => (await read(other)).title).toBe("Other continued");
     expect((await read(moved)).title).toBe(when === "start" ? "Moved" : "Moved again");
   });
+
+const resume = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+/** 처음 여는 동안만 서버가 답하지 못한다. 풀면 그대로 통과시킨다. */
+async function outage(page: Page, url: string) {
+  let down = true;
+  await page.route(url, route => down && route.request().method() === "GET" ? route.fulfill({ status: 503, json: { error: "storageFailed" } }) : route.fallback());
+  return () => { down = false; };
+}
+
+test("a first read that fails is explained, and the posts open once the Site answers again", async ({ page, context, request }) => {
+  await library(request, context, "Older", "Newest");
+  const restore = await outage(page, "**/api/documents?after=*");
+  await page.goto("/");
+  const title = page.getByRole("textbox", { name: "Add title" }), rows = page.locator('.document-list[aria-label="My writing"] > button strong');
+  await expect(page.getByRole("alert")).toContainText("Could not read your posts from your Site");
+  await expect(title).toHaveValue("");
+  await resume(page);
+  await expect(page.getByRole("alert")).toContainText("Could not read your posts from your Site");
+  restore();
+  await resume(page);
+  await expect(title).toHaveValue("Newest");
+  await expect(rows).toHaveText(["Newest", "Older"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("writing after a failed first read keeps the new post and brings the others back once it is saved", async ({ page, context, request }) => {
+  await library(request, context, "Older", "Newest");
+  const restore = await outage(page, "**/api/documents?after=*");
+  await page.goto("/");
+  const title = page.getByRole("textbox", { name: "Add title" }), rows = page.locator('.document-list[aria-label="My writing"] > button strong');
+  await expect(page.getByRole("alert")).toContainText("Could not read your posts from your Site");
+  await title.fill("Started offline");
+  await expect(page.locator(".save-state")).toHaveText("Saved to my Site");
+  // 저장에 성공해도 목록을 읽지 못한 사실을 숨기지 않는다.
+  await expect(page.getByRole("alert")).toContainText("Could not read your posts from your Site");
+  restore();
+  await title.press("End");
+  await title.pressSequentially("!");
+  await expect(rows).toHaveText(["Started offline!", "Newest", "Older"]);
+  await expect(title).toHaveValue("Started offline!");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a recovery copy is shown while the Site cannot be read, and is kept until its state is known", async ({ page, context, request }) => {
+  const { paths: [path], read } = await library(request, context, "On the Site");
+  const document = await read(path);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("On the Site");
+  await page.evaluate(async document => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    const { cacheRecovery } = await import(moduleUrl);
+    await cacheRecovery({ document: { ...document, title: "Never sent" }, blobs: {} });
+  }, document);
+  const restore = await outage(page, "**/api/documents?after=*");
+  await page.reload();
+  const copy = page.locator(".recovery-notice");
+  await expect(copy).toContainText("Never sent");
+  await expect(copy.getByRole("button", { name: "Recover edits" })).toBeDisabled();
+  await expect(copy.getByRole("button", { name: "Recover as new document" })).toHaveCount(0);
+  await expect(copy.getByRole("button", { name: "Download backup (.zip)" })).toBeEnabled();
+  expect((await read(path)).title).toBe("On the Site");
+  restore();
+  await resume(page);
+  await copy.getByRole("button", { name: "Recover edits" }).click();
+  await expect(copy).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Never sent");
+  await expect.poll(async () => (await read(path)).title).toBe("Never sent");
+});
+
+test("one post that cannot be read does not hide the others", async ({ page, context, request }) => {
+  const { paths: [, broken] } = await library(request, context, "Healthy", "Broken");
+  const restore = await outage(page, `**${broken}`);
+  await page.goto("/");
+  const title = page.getByRole("textbox", { name: "Add title" }), rows = page.locator('.document-list[aria-label="My writing"] > button');
+  await expect(page.getByRole("alert")).toContainText("Could not read your posts from your Site");
+  await rows.filter({ hasText: "Healthy" }).click();
+  await expect(title).toHaveValue("Healthy");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  restore();
+  await rows.filter({ hasText: "Broken" }).click();
+  await expect(title).toHaveValue("Broken");
+});

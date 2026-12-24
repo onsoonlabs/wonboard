@@ -77,6 +77,10 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const [error, setError] = useState("");
   const [clockError, setClockError] = useState("");
   const [readOnly, setReadOnly] = useState(false);
+  // 처음 읽기가 실패한 상태는 저장 오류와 따로 둔다. 새 글이 저장돼도 기존 글을 읽지 못한 안내는 남아야 한다.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [listKnown, setListKnown] = useState(false);
+  const retryLoad = useRef<(() => void) | null>(null);
   const db = useRef<DraftRepository | null>(null);
   const clockNow = useCallback(() => db.current?.now?.() ?? Date.now(), []);
   const current = useRef<Draft | null>(null);
@@ -152,18 +156,31 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     let connection: DraftRepository | null = null;
     let initialized = false, refreshing = false, refreshNeeded = false, trashedReads = 0;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    // 처음 읽기가 실패해 대신 연 빈 글. 손대지 않았으면 다시 읽을 때 처음 고를 글로 바꾼다.
+    let placeholder: Draft | null = null;
+    // A requested document that was never saved (an untouched new draft) opens as a new
+    // draft, not as some other document.
+    const firstDraft = (drafts: Draft[]) => initialDocumentId === undefined ? latestActiveDraft(drafts, localeRef.current)
+      : drafts.find(d => d.document.documentId === initialDocumentId && d.document.trashedAt === undefined) ?? newDraft(locale);
+    const markLoadFailed = (failed: boolean) => {
+      retryLoad.current = failed ? () => { refreshNeeded = true; scheduleRefresh(); } : null;
+      setLoadFailed(failed);
+    };
     const scheduleRefresh = () => { clearTimeout(resumeTimer); resumeTimer = setTimeout(() => void refreshAfterResume(), 100); };
     async function refreshAfterResume() {
       if (!active || !initialized || !connection || refreshing) return;
       if (operating.current || running.current || composing.current) { scheduleRefresh(); return; }
       refreshing = true; refreshNeeded = false;
-      const version = listVersion.current;
+      let version = listVersion.current;
       try {
         let refreshed = await listUnexpiredDrafts(connection, clockNow);
         if (!active) return;
         if (version !== listVersion.current || operating.current || running.current) { refreshNeeded = true; return; }
         const editing = current.current;
-        const decision = reconcileDraft(editing, {
+        const first = placeholder && editing === placeholder && !dirty() ? firstDraft([...refreshed].sort(newestDraftFirst)) : null;
+        // 첫 글을 읽지 못해도 다른 글은 열 수 있게 목록부터 보인다.
+        if (retryLoad.current) { publishList(withConflictCopies([...refreshed]).sort(newestDraftFirst)); setListKnown(true); version = listVersion.current; }
+        const decision = first ? first.document.revision > 0 ? { action: "select" as const, draft: first } : { action: "keep" as const } : reconcileDraft(editing, {
           unsaved: dirty(),
           conflict: !!editing && conflicts.current.has(editing.document.documentId),
         }, refreshed);
@@ -187,10 +204,10 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           select(loaded, true);
         }
         publishList(withConflictCopies(refreshed).sort(newestDraftFirst));
-        setClockError(""); trashedReads = 0;
+        setClockError(""); trashedReads = 0; placeholder = null; markLoadFailed(false);
       } catch {
         connection.invalidateClock?.(); trashedReads = 0;
-        if (active) setClockError("storageFailed");
+        if (active && !retryLoad.current) setClockError("storageFailed");
       } finally {
         refreshing = false;
         if (active && refreshNeeded) scheduleRefresh();
@@ -203,7 +220,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     };
     if (storageMode === "sites" || storageMode === "extension") {
       window.addEventListener("focus", onResume); window.addEventListener("pageshow", onResume);
-      document.addEventListener("visibilitychange", onResume);
+      window.addEventListener("online", onResume); document.addEventListener("visibilitychange", onResume);
     }
     openDraftRepository(
       storageMode,
@@ -231,12 +248,15 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           const drafts = await listUnexpiredDrafts(value, clockNow);
           drafts.sort(newestDraftFirst);
           // A broken newest draft must not hide the healthy library entries.
-          if (active) publishList(drafts);
-          // A requested document that was never saved (an untouched new draft) opens as a new
-          // draft, not as some other document.
-          const candidate = initialDocumentId === undefined ? latestActiveDraft(drafts, localeRef.current)
-            : drafts.find(d => d.document.documentId === initialDocumentId && d.document.trashedAt === undefined) ?? newDraft(locale);
+          if (active) { publishList(drafts); setListKnown(true); }
+          const candidate = firstDraft(drafts);
           return candidate.document.revision > 0 ? await value.load(candidate) : candidate;
+        }
+        // 이 브라우저에 남은 복구본은 서버를 읽지 못해도 보인다.
+        if (storageMode === "sites") {
+          const copies = await listRecovery().catch(() => []);
+          if (!active) return;
+          setRecovery(copies);
         }
         // 목록을 읽은 뒤 다른 화면이 버린 글이면 목록부터 다시 고른다.
         let first = await openFirst();
@@ -244,9 +264,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           if (retry === 2) throw new StorageConflict();
           first = await openFirst();
         }
-        const copies = storageMode === "sites" ? await listRecovery().catch(() => []) : [];
         if (!active) return;
-        setRecovery(copies);
         select(first, first.document.revision === 0);
         initialized = true;
         if (refreshNeeded) scheduleRefresh();
@@ -262,14 +280,19 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           setError(e instanceof Error ? e.message : "storageFailed");
           setStatus("error");
           select(newDraft(locale), true);
-          setError("storageFailed");
+          if (!db.current) { setError("storageFailed"); return; }
+          placeholder = current.current;
+          initialized = true;
+          markLoadFailed(true);
+          if (refreshNeeded) scheduleRefresh();
         }
       });
     return () => {
       active = false;
       clearTimeout(resumeTimer);
       window.removeEventListener("focus", onResume); window.removeEventListener("pageshow", onResume);
-      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume);
+      retryLoad.current = null;
       connection?.close();
       cancelSchedule();
     };
@@ -331,6 +354,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         if (change.current === sequence) void forgetRecovery(snapshot).catch(() => {});
         setStatus(change.current === sequence ? "saved" : "unsaved");
         setError("");
+        retryLoad.current?.();
         return true;
       })
       .catch((e) => {
@@ -435,6 +459,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       const loaded = conflict ?? (db.current ? await db.current.load(value) : value);
       if (loaded.document.trashedAt !== undefined) throw new StorageConflict();
       select(loaded);
+      retryLoad.current?.();
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "storageFailed");
@@ -673,7 +698,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     permanentlyRemove,
     emptyTrash,
     status,
-    error: error || clockError,
+    listKnown,
+    error: error || (loadFailed ? storageMode === "sites" ? "sitesReadFailed" : "storageFailed" : clockError),
     readOnly,
     hasConflict: !!draft && storageMode === "extension" && conflicts.current.has(draft.document.documentId),
     saveConflictCopy,

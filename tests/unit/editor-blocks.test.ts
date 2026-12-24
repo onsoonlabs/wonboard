@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
 import { EditorState, TextSelection, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
@@ -20,7 +20,8 @@ import { TextBox, tableExtensions } from "../../packages/editor/src/blocks";
 import { TextStyle } from "../../packages/editor/src/TextStyle";
 import { matchesInsertType } from "../../packages/editor/src/blockActions";
 import { looksLikeMarkdown, markdownToHtml } from "../../packages/editor/src/markdown";
-import { findMatches } from "../../packages/editor/src/find";
+import { Decoration } from "../../packages/editor/node_modules/@tiptap/pm/dist/view/index.js";
+import { Find, findKey, findMatches } from "../../packages/editor/src/find";
 
 const paragraph = (text: string): ContentNode => ({ type: "paragraph", content: [{ type: "text", text }] });
 const cell = (type: string, text: string, attrs: Record<string, unknown> = {}): ContentNode => ({
@@ -182,6 +183,38 @@ describe("`/` 메뉴 거르기", () => {
 
 describe("본문 찾기", () => {
   const schema = getSchema([StarterKit]);
+  function searchState() {
+    const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph("가가가 나")] });
+    const plugins = (Find.config.addProseMirrorPlugins as () => Plugin[])();
+    const state = EditorState.create({ doc, plugins });
+    return state.apply(state.tr.setMeta(findKey, { query: "가", current: 0 }));
+  }
+  it("앞뒤로 이동할 때 다시 정규화하지 않고 현재 항목 하나만 구분한다", () => {
+    let state = searchState();
+    const { matches } = findKey.getState(state)!;
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      for (const current of [1, 2, 0, 2, 1]) {
+        state = state.apply(state.tr.setMeta(findKey, { current }));
+        const next = findKey.getState(state)!;
+        expect(normalize).not.toHaveBeenCalled();
+        expect(next.matches).toBe(matches);
+        expect(next.decorations.find()).toEqual(matches.map(({ from, to }, i) =>
+          Decoration.inline(from, to, { class: i === current ? "find-match find-current" : "find-match" })));
+      }
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+  it("검색어가 바뀌거나 본문과 현재 항목이 함께 바뀌면 다시 찾는다", () => {
+    let state = searchState();
+    state = state.apply(state.tr.setMeta(findKey, { query: "나" }));
+    expect(findKey.getState(state)!.matches).toEqual([{ from: 5, to: 6 }]);
+    state = state.apply(state.tr.insertText("나", 1).setMeta(findKey, { current: 1 }));
+    expect(findKey.getState(state)).toMatchObject({
+      current: 1, matches: [{ from: 1, to: 2 }, { from: 6, to: 7 }],
+    });
+  });
   it("조합형으로 들어온 한글과 악센트도 찾고, 문서의 실제 자리를 가리킨다", () => {
     const decomposed = "푸른 하늘 café".normalize("NFD");
     const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph(decomposed)] });

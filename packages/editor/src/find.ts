@@ -71,13 +71,18 @@ export function findMatches(doc: ProseMirrorNode, query: string): Match[] {
   });
   return matches;
 }
+function highlight({ from, to }: Match, current: boolean) {
+  return Decoration.inline(from, to, { class: current ? "find-match find-current" : "find-match" });
+}
+function currentIndex(matches: Match[], current: number) {
+  return Math.max(0, Math.min(current, matches.length - 1));
+}
 function build(doc: ProseMirrorNode, query: string, current: number): FindState {
   const matches = findMatches(doc, query);
-  const index = matches.length ? Math.min(Math.max(current, 0), matches.length - 1) : 0;
+  const index = currentIndex(matches, current);
   return {
     query, current: index, matches,
-    decorations: DecorationSet.create(doc, matches.map((match, i) =>
-      Decoration.inline(match.from, match.to, { class: i === index ? "find-match find-current" : "find-match" }))),
+    decorations: DecorationSet.create(doc, matches.map((match, i) => highlight(match, i === index))),
   };
 }
 export const Find = Extension.create({
@@ -90,7 +95,17 @@ export const Find = Extension.create({
         apply(tr, previous, _old, state) {
           const meta = tr.getMeta(findKey) as Partial<Pick<FindState, "query" | "current">> | undefined;
           if (!meta && !tr.docChanged) return previous;
-          return build(state.doc, meta?.query ?? previous.query, meta?.current ?? previous.current);
+          const query = meta?.query ?? previous.query;
+          const current = meta?.current ?? previous.current;
+          if (tr.docChanged || query !== previous.query) return build(state.doc, query, current);
+
+          const index = currentIndex(previous.matches, current);
+          if (index === previous.current) return previous;
+          const before = previous.matches[previous.current], after = previous.matches[index];
+          const decorations = previous.decorations
+            .remove([highlight(before, true), highlight(after, false)])
+            .add(state.doc, [highlight(before, false), highlight(after, true)]);
+          return { ...previous, current: index, decorations };
         },
       },
       props: { decorations: state => findKey.getState(state)?.decorations },

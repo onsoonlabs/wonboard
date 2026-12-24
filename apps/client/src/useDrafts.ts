@@ -61,6 +61,16 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   const current = useRef<Draft | null>(null);
   const change = useRef(0);
   const savedChange = useRef(-1);
+  const dirty = () => change.current !== savedChange.current;
+  /** 즉시 읽는 최신 초안과 화면에 그리는 초안은 언제나 함께 바꾼다. */
+  function show(value: Draft) {
+    current.current = value;
+    setDraft(value);
+  }
+  function restrict(value: boolean) {
+    frozen.current = value;
+    setReadOnly(value);
+  }
   const composing = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   function setComposition(active: boolean) {
@@ -106,11 +116,9 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     // finishing. That stale continuation may select a draft, but it must never
     // make the editor writable again without a live connection.
     const access = selectionAccess(disconnected.current, validationError);
-    frozen.current = access.readOnly;
-    setReadOnly(access.readOnly);
+    restrict(access.readOnly);
     setError(access.error);
-    current.current = value;
-    setDraft(value);
+    show(value);
     setStatus(
       access.readOnly
         ? "error"
@@ -134,7 +142,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         if (version !== listVersion.current || operating.current || running.current) { refreshNeeded = true; return; }
         const editing = current.current;
         const decision = reconcileDraft(editing, {
-          unsaved: change.current !== savedChange.current,
+          unsaved: dirty(),
           conflict: !!editing && conflicts.current.has(editing.document.documentId),
         }, refreshed);
         if (decision.action === "retain") refreshed = decision.drafts;
@@ -146,7 +154,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           // A selection, edit, save or IME composition can begin during the read.
           // Never let that stale continuation overwrite local work.
           if (version !== listVersion.current || current.current !== editing || sequence !== change.current ||
-              change.current !== savedChange.current || operating.current || running.current || composing.current) {
+              dirty() || operating.current || running.current || composing.current) {
             refreshNeeded = true; return;
           }
           select(loaded, true);
@@ -179,8 +187,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
         if (!active) return;
         db.current = null;
         disconnected.current = true;
-        frozen.current = true;
-        setReadOnly(true);
+        restrict(true);
         setStatus("error");
         setError("storageVersionChanged");
       },
@@ -258,7 +265,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     // editor or ends an IME session. Switching documents still requires a commit.
     if (frozen.current || (composing.current && !checkpoint) || !current.current || !db.current)
       return false;
-    if (savedChange.current === change.current) return true;
+    if (!dirty()) return true;
     cancelSchedule();
     const snapshot = current.current;
     const sequence = change.current;
@@ -272,14 +279,8 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     })()
       .then((result) => {
         savedChange.current = sequence;
-        current.current = {
-          ...current.current!,
-          document: {
-            ...current.current!.document,
-            revision: result.document.revision,
-          },
-        };
-        setDraft(current.current);
+        const latest = current.current!;
+        show({ ...latest, document: { ...latest.document, revision: result.document.revision } });
         publishList((items) => [
           result,
           ...items.filter(
@@ -304,8 +305,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           ]);
           // The editor unmounts on conflict and may never emit compositionend.
           setComposition(false);
-          frozen.current = true;
-          setReadOnly(true);
+          restrict(true);
           setError("storageConflict");
         } else {
           console.warn(
@@ -327,8 +327,10 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     running.current = task;
     return task;
   }, []);
+  /** Saves until edits made while saving are stored too (before the document is replaced or handed to another view). */
+  const saveCurrent = () => saveUntilCurrent(save, () => !dirty());
   const keepUnsaved = () => {
-    if (current.current && savedChange.current !== change.current)
+    if (current.current && dirty())
       void keepRecovery(current.current).catch(() => {
         // 저장이 끝난 뒤에야 복구본 쓰기가 실패하면 화면의 저장 오류를 더 정확한 안내로 바꾼다.
         setError(previous => previous === "storageFailed" ? "recoverySaveFailed" : previous);
@@ -349,16 +351,11 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   };
   function update(patch: Partial<Draft["document"]>, blobs?: Draft["blobs"]) {
     if (!current.current || frozen.current || operating.current || recovery.length > 0) return;
-    current.current = {
-      document: {
-        ...current.current.document,
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      },
-      blobs: blobs ?? current.current.blobs,
-    };
     change.current++;
-    setDraft(current.current);
+    show({
+      document: { ...current.current.document, ...patch, updatedAt: new Date().toISOString() },
+      blobs: blobs ?? current.current.blobs,
+    });
     if (!running.current) setStatus("unsaved");
     schedule();
   }
@@ -374,7 +371,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       }
     };
     const persist = () => {
-      if (!current.current || savedChange.current === change.current) return;
+      if (!current.current || !dirty()) return;
       if (storageMode === "sites") keepUnsaved();
       else void save(true);
     };
@@ -390,7 +387,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
   }, []);
   async function activate(value: Draft) {
     if (disconnected.current || operating.current || value.document.trashedAt !== undefined) return false;
-    if (!frozen.current && !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return false;
+    if (!frozen.current && !(await saveCurrent())) return false;
     try {
       // A frozen local copy is retained for backup, never replaced by a remote load.
       const conflict = conflicts.current.get(value.document.documentId);
@@ -411,7 +408,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     // A batch must not retry an unsavable imported entry before every later
     // entry. Save the user's edits first, then retain that clean selection.
     if (rollbackOnFailure && !frozen.current &&
-        !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return false;
+        !(await saveCurrent())) return false;
     const previous = current.current;
     if (!(await activate(value))) return false;
     // A newer but structurally recoverable backup is intentionally selected in
@@ -431,7 +428,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     // 다른 기기의 수정과 휴지통 이동이 백업에 반영된다. 손대지 않은 첫 빈 글도 담지 않는다.
     const selected = current.current;
     const overrides = new Map(conflicts.current);
-    if (selected && (change.current !== savedChange.current || unsavedRecovery(selected)))
+    if (selected && (dirty() || unsavedRecovery(selected)))
       overrides.set(selected.document.documentId, selected);
     return exportBackupCollection({
       async list() {
@@ -472,7 +469,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     setError(e instanceof Error ? e.message : "storageFailed");
     if (e instanceof StorageConflict && current.current) {
       conflicts.current.set(current.current.document.documentId, current.current);
-      frozen.current = true; setReadOnly(true); setStatus("error");
+      restrict(true); setStatus("error");
     }
   }
   async function withMutation<T>(
@@ -484,7 +481,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     operating.current = true; setMutating(true);
     cancelSchedule();
     try {
-      if (!frozen.current && !(await saveUntilCurrent(save, () => savedChange.current === change.current))) return null;
+      if (!frozen.current && !(await saveCurrent())) return null;
       if (db.current !== repository) return null;
       const result = await action();
       if (db.current === repository) setError("");
@@ -499,7 +496,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     if (!canDuplicate || !current.current || !db.current || frozen.current || running.current ||
         operating.current || composing.current) return null;
     // 처음 연 빈 초안도 복제할 때는 원본부터 목록에 남긴다.
-    if (current.current.document.revision === 0 && savedChange.current === change.current) update({});
+    if (current.current.document.revision === 0 && !dirty()) update({});
     return withMutation(async () => {
       const repository = db.current!;
       const saved = await repository.save(duplicateDraft(current.current!, locale), 0);
@@ -534,7 +531,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     if (!all || db.current !== repository) return;
     let items = all.filter(d => !trashExpired(d.document, clockNow()));
     const editing = current.current;
-    if (editing && (editing.document.revision === 0 || change.current !== savedChange.current || conflicts.current.has(editing.document.documentId)))
+    if (editing && (editing.document.revision === 0 || dirty() || conflicts.current.has(editing.document.documentId)))
       items = [editing, ...items.filter(d => d.document.documentId !== editing.document.documentId)];
     publishList(withConflictCopies(items).sort(newestDraftFirst));
   }
@@ -605,8 +602,6 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       return failures;
     });
   }
-  /** Saves until edits made while saving are stored too (before handing the document to another view). */
-  const saveCurrent = () => saveUntilCurrent(save, () => savedChange.current === change.current);
   return {
     clockNow,
     draft,
@@ -633,7 +628,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
     content: (content: ContentNode) => update({ content }),
     composition: (active: boolean) => {
       setComposition(active);
-      if (!active && savedChange.current !== change.current) schedule();
+      if (!active && dirty()) schedule();
     },
     snapshot: () => current.current,
   };

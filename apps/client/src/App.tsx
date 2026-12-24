@@ -43,6 +43,7 @@ import { openSitesFileLibrary } from "./sitesFileLibrary";
 import { openDesktopFileLibrary } from "./desktopFileLibrary";
 import { download } from "./pcSave";
 import { PcSaveMenu, PrintDocument } from "./PcSaveMenu";
+import { useMenuFocus } from "./useMenuFocus";
 import { AboutLinks, appVersion } from "./AboutLinks";
 import appIcon from "./assets/icons/icon-48.png";
 
@@ -113,6 +114,8 @@ export default function App({
   const [insert, setInsert] = useState(false);
   const [overview, setOverview] = useState(false);
   const [options, setOptions] = useState(false);
+  const optionsMenu = useRef<HTMLDivElement>(null), optionsTrigger = useRef<HTMLButtonElement>(null), pcSaveTrigger = useRef<HTMLButtonElement>(null);
+  useMenuFocus(options, optionsMenu, optionsTrigger);
   const [board, setBoard] = useState<Draft | null>(null);
   const [pcSave, setPcSave] = useState(false);
   // 인쇄할 글은 누른 순간의 것으로 붙잡아 둔다. 누를 때마다 key가 바뀌어 인쇄용 본문을 새로 그린다.
@@ -123,14 +126,14 @@ export default function App({
   const [preview, setPreview] = useState(false);
   const previewTrigger = useRef<HTMLButtonElement>(null);
   const previewExit = useRef<HTMLButtonElement>(null);
-  // 전체화면 보기는 Esc로도 나온다. 열면 나오기 단추에, 닫으면 들어온 미리보기 단추에 초점을 둔다.
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  // 전체화면 보기는 Esc로도 나온다. showModal로 열어 뒤의 편집기에는 닿지 않게 한다. 열면 나오기 단추에, 닫으면 들어온 미리보기 단추에 초점을 둔다.
   useEffect(() => {
     if (!preview) return;
+    previewDialog.current?.showModal();
     previewExit.current?.focus();
     const trigger = previewTrigger.current;
-    const leave = (event: KeyboardEvent) => { if (event.key === "Escape") setPreview(false); };
-    window.addEventListener("keydown", leave);
-    return () => { window.removeEventListener("keydown", leave); trigger?.focus(); };
+    return () => trigger?.focus();
   }, [preview]);
   const [localBusy, setBusy] = useState(false);
   const busy = localBusy || writer.mutating;
@@ -170,7 +173,9 @@ export default function App({
   }, [storageMode]);
   function openFiles(picking: boolean) {
     if (!fileLibrary || busy || (picking && (writer.readOnly || writer.recovery.length || !editor?.isEditable))) return;
-    fileTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // 더보기 메뉴에서 열었으면 그 단추는 메뉴와 함께 사라지므로 더보기 단추로 돌아간다.
+    fileTrigger.current = optionsMenu.current?.contains(document.activeElement) ? optionsTrigger.current
+      : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fileTarget.current?.selection.close();
     const snapshot = writer.snapshot();
     fileTarget.current = picking && editor && snapshot
@@ -667,11 +672,12 @@ export default function App({
             onClick={() => storageMode === "sites" ? setPublication({ documentId: draft.document.documentId, selectionVersion: writer.selectionVersion }) : storageMode === "extension" ? setBoard(writer.snapshot()) : setNotice("shareOnSites")}>
             {t("share")}
           </button>
-          <button className="pc-save-button" aria-expanded={pcSave}
+          <button ref={pcSaveTrigger} className="pc-save-button" aria-expanded={pcSave}
             onClick={() => { setPcSave(!pcSave); setOptions(false); }}>
             {t("pcSave")}
           </button>
           <button
+            ref={optionsTrigger}
             className="icon-button"
             aria-label={t("options")}
             aria-expanded={options}
@@ -887,7 +893,8 @@ export default function App({
         </span>
       </footer>
       {options ? (
-        <div className="options-menu" role="dialog" aria-label={t("options")}>
+        <div ref={optionsMenu} className="options-menu" role="dialog" aria-label={t("options")}
+          onKeyDown={event => { if (event.key === "Escape") setOptions(false); }}>
           {/* 좁은 창에서는 「내 글」 목록이 접혀 그 안의 파일 보관함 단추가 안 보이므로 여기에도 둔다. */}
           {fileLibrary && <button disabled={busy} onClick={() => { setOptions(false); openFiles(false); }}>{t("fileLibrary")}</button>}
           <button disabled={busy || !canTrash} onClick={() => void requestTrash("move", draft)}>{t("moveToTrash")}</button>
@@ -935,7 +942,7 @@ export default function App({
         </div>
       ) : null}
       {board && <BoardDialog draft={board} locale={locale} urls={urls} onClose={() => setBoard(null)} />}
-      {pcSave ? <PcSaveMenu locale={locale} disabled={busy} pdfUnavailable={pdfUnavailable} formatsDisabled={writer.readOnly} snapshot={writer.snapshot}
+      {pcSave ? <PcSaveMenu trigger={pcSaveTrigger} locale={locale} disabled={busy} pdfUnavailable={pdfUnavailable} formatsDisabled={writer.readOnly} snapshot={writer.snapshot}
         onPrint={() => { const snapshot = writer.snapshot(); if (snapshot) setPrinting({ key: Date.now(), draft: snapshot }); }} onBackup={() => void (writer.readOnly ? recoveryBackup() : backup())}
         onDesktopPdf={() => { const snapshot = writer.snapshot(); if (snapshot) setPrinting({ key: Date.now(), draft: snapshot, pdf: true }); }}
         onBackupAll={() => void backupAll()} onNotice={setNotice} onError={report} onClose={() => setPcSave(false)} /> : null}
@@ -955,11 +962,12 @@ export default function App({
           writer.snapshot()?.document.documentId === publication.documentId}
         save={writer.save} snapshot={writer.snapshot} onBusy={setBusy} onClose={() => setPublication(null)} />}
       {preview ? (
-        <div
+        <dialog
+          ref={previewDialog}
           className="preview-overlay"
-          role="dialog"
-          aria-modal="true"
           aria-label={t("preview")}
+          onCancel={(event) => { event.preventDefault(); setPreview(false); }}
+          onClose={() => setPreview(false)}
         >
           <header>
             <span>
@@ -975,12 +983,14 @@ export default function App({
           </header>
           <DocumentPreview document={draft.document} mediaUrls={urls}
             videoLinkLabel={storageMode === "extension" ? t("openExtensionVideo") : undefined} />
-        </div>
+        </dialog>
       ) : null}
       <input
         ref={restoreInput}
         className="visually-hidden"
         type="file"
+        tabIndex={-1}
+        aria-hidden="true"
         accept=".zip,application/zip"
         onChange={(e) => {
           const file = e.target.files?.[0];

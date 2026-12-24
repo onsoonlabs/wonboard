@@ -203,6 +203,50 @@ test("full-screen preview is left from the same top-right corner it was opened f
   await expect(open).toBeFocused();
 });
 
+test("nothing behind the full-screen preview can be reached with Tab", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Add title" }).fill("배경");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Preview" });
+  await expect(dialog.getByRole("button", { name: "Back to editing" })).toBeFocused();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest(".preview-overlay"))).toBe(true);
+  }
+  await page.keyboard.type("x");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("배경");
+});
+
+test("top menus take focus when opened and give it back when closed", async ({ page }) => {
+  await page.goto("/");
+  const pcSave = page.getByRole("button", { name: "Save to PC", exact: true }), more = page.getByRole("button", { name: "Options", exact: true });
+  await pcSave.press("Enter");
+  const menu = page.getByRole("dialog", { name: "Save to PC" });
+  await expect(menu.getByRole("button").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(pcSave).toBeFocused();
+  await more.press("Enter");
+  const options = page.getByRole("dialog", { name: "Options" });
+  await expect(options.locator("button:focus")).toHaveCount(1);
+  // 다른 메뉴로 바꾸면 새 메뉴가 초점을 갖는다.
+  await pcSave.press("Enter");
+  await expect(menu.getByRole("button").first()).toBeFocused();
+  await menu.getByRole("button", { name: "Close", exact: true }).press("Enter");
+  await expect(pcSave).toBeFocused();
+  // 메뉴에서 연 창은 스스로 초점을 갖고, 닫으면 더보기로 돌아온다.
+  await more.press("Enter");
+  await options.getByRole("button", { name: "File library" }).press("Enter");
+  const files = page.getByRole("dialog", { name: "File library" });
+  await expect(files).toBeVisible();
+  await files.getByRole("button", { name: "Close", exact: true }).press("Enter");
+  await expect(more).toBeFocused();
+  // 파일을 고르는 숨은 입력은 Tab으로 닿지 않는다.
+  await expect(page.locator('input[type="file"][accept*="zip"]')).toHaveAttribute("tabindex", "-1");
+});
+
 test("library highlights body matches and follows unsaved edits", async ({ page }) => {
   const start = Date.now();
   await page.clock.install({ time: start });

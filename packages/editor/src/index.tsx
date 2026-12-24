@@ -243,12 +243,12 @@ export const DocumentLimits = Extension.create({
       new Plugin({
         filterTransaction: (transaction, state) =>
           !transaction.docChanged ||
-          (!dropsFileIntoCodeBlock(transaction) &&
-            allowsTextChange(transaction.doc, state.doc) &&
+          (allowsTextChange(transaction.doc, state.doc) &&
             hasValidOrderedListStarts(transaction.doc) &&
             hasValidNodeAttributes(transaction.doc) &&
             hasValidMarkAttributes(transaction.doc) &&
-            hasValidDocumentStructure(transaction.doc)),
+            hasValidDocumentStructure(transaction.doc) &&
+            !dropsFileIntoCodeBlock(transaction)),
       }),
       new Plugin({
         appendTransaction(transactions, previous, state) {

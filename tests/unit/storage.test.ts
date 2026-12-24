@@ -344,13 +344,16 @@ describe("a store where only some posts have moved their originals", () => {
     const db = await openStorage(name);
     try {
       const draft = await loadDraft(db, id), put = IDBObjectStore.prototype.put;
+      let stopped = 0;
       const stop = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, ...args) {
         const request = put.apply(this, args);
-        if (this.name === (step === "post" ? "drafts" : "binaries")) this.transaction.abort();
+        // 쓰기가 실제로 끝난 뒤에 멈춘다.
+        if (this.name === (step === "post" ? "drafts" : "binaries")) request.addEventListener("success", () => { stopped++; this.transaction.abort(); });
         return request;
       });
       try { await expect(saveDraft(db, { ...draft, document: { ...draft.document, title: "Lost" } }, 1)).rejects.toBeTruthy(); }
       finally { stop.mockRestore(); }
+      expect(stopped).toBe(1);
       expect(await layout(db)).toEqual({ rows: 0, posts: { [id]: inline } });
       const kept = await loadDraft(db, id);
       expect(kept.document).toEqual(draft.document);

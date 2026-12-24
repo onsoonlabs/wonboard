@@ -9,8 +9,11 @@ export function trashDaysRemaining(document: WriterDocument, now = Date.now()): 
   return document.trashedAt === undefined ? 0 : Math.min(30, Math.max(0,
     Math.ceil((Date.parse(document.trashedAt) + TRASH_RETENTION_MS - now) / 86400000)));
 }
+export function findLatestActiveDraft(drafts: Draft[]): Draft | undefined {
+  return drafts.filter(d => d.document.trashedAt === undefined).sort(newestDraftFirst)[0];
+}
 export function latestActiveDraft(drafts: Draft[], locale: Locale): Draft {
-  return drafts.filter(d => d.document.trashedAt === undefined).sort(newestDraftFirst)[0] ?? newDraft(locale);
+  return findLatestActiveDraft(drafts) ?? newDraft(locale);
 }
 export function recoveredDraft(value: Draft): Draft {
   const { trashedAt: _trashedAt, ...document } = value.document;

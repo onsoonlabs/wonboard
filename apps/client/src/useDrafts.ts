@@ -11,6 +11,7 @@ import { cacheRecovery, listRecovery, discardRecovery, recoveryMode, type Recove
 import { trashExpired, latestActiveDraft, recoveredDraft } from "./trash";
 import { StorageConflict, newestDraftFirst } from "./storage";
 import { openDraftRepository, type DraftRepository, type StorageMode } from "./draftRepository";
+import { listUnexpiredDrafts, reconcileDraft } from "./draftReconciliation";
 
 export const hasUnsavedWork = (
   change: number,
@@ -120,23 +121,17 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
       refreshing = true; refreshNeeded = false;
       const version = listVersion.current;
       try {
-        const all = await connection.list();
-        for (const expired of all.filter(value => trashExpired(value.document, clockNow()))) {
-          try { await connection.remove(expired.document.documentId, expired.document.revision, { deletionIntent: "expired" }); }
-          catch { /* Retry at the next resume/open; never use a device deadline. */ }
-        }
+        let refreshed = await listUnexpiredDrafts(connection, clockNow);
         if (!active) return;
         if (version !== listVersion.current || operating.current || running.current) { refreshNeeded = true; return; }
-        let refreshed = all.filter(value => !trashExpired(value.document, clockNow()));
         const editing = current.current;
-        if (editing && (change.current !== savedChange.current || conflicts.current.has(editing.document.documentId)))
-          refreshed = [editing, ...refreshed.filter(value => value.document.documentId !== editing.document.documentId)];
-        else if (editing?.document.revision && !refreshed.some(value =>
-          value.document.documentId === editing.document.documentId &&
-          value.document.revision === editing.document.revision && value.document.trashedAt === undefined)) {
-          const remote = refreshed.find(value => value.document.documentId === editing.document.documentId);
-          const candidate = remote?.document.trashedAt === undefined && remote
-            ? remote : latestActiveDraft(refreshed, localeRef.current);
+        const decision = reconcileDraft(editing, {
+          unsaved: change.current !== savedChange.current,
+          conflict: !!editing && conflicts.current.has(editing.document.documentId),
+        }, refreshed);
+        if (decision.action === "retain") refreshed = decision.drafts;
+        else if (decision.action === "select") {
+          const candidate = decision.draft ?? newDraft(localeRef.current);
           const sequence = change.current;
           const loaded = candidate.document.revision > 0 ? await connection.load(candidate) : candidate;
           if (!active) return;
@@ -190,12 +185,7 @@ export function useDrafts(locale: Locale, storageMode: StorageMode = "local", in
           return;
         }
         db.current = value;
-        const all = await value.list();
-        for (const expired of all.filter(d => trashExpired(d.document, clockNow()))) {
-          try { await value.remove(expired.document.documentId, expired.document.revision, { deletionIntent: "expired" }); }
-          catch { /* Preserve failed removals on disk and retry on the next open. */ }
-        }
-        const drafts = all.filter(d => !trashExpired(d.document, clockNow()));
+        const drafts = await listUnexpiredDrafts(value, clockNow);
         drafts.sort(newestDraftFirst);
         if (!active) return;
         // A broken newest draft must not hide the healthy library entries.

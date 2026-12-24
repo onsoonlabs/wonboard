@@ -13,12 +13,15 @@ const fresh = (full: Full | undefined, { document }: Draft) => full?.revision ==
 export function useFullTexts(list: Draft[], searching: boolean) {
   const texts = useRef(new Map<string, Full>());
   const [progress, setProgress] = useState({ loading: false, failed: 0, version: 0 });
+  const long = useMemo(() => searching ? list.filter(({ document }) => document.revision > 0 && document.trashedAt === undefined &&
+    plainText(document.content).length === listedLength) : [], [list, searching]);
+  // 열린 글이 저장될 때마다 목록이 새로 온다. 읽을 글이 그대로면 하던 읽기를 끊지 않는다.
+  const wanted = long.map(draft => `${key(draft)}:${draft.document.revision}`).join();
   useEffect(() => {
     if (!searching) { setProgress(p => p.loading || p.failed ? { ...p, loading: false, failed: 0 } : p); return; }
-    const ids = new Set(list.map(key));
+    const ids = new Set(long.map(key));
     for (const id of texts.current.keys()) if (!ids.has(id)) texts.current.delete(id);
-    const targets = list.filter(draft => draft.document.revision > 0 && draft.document.trashedAt === undefined &&
-      !fresh(texts.current.get(key(draft)), draft) && plainText(draft.document.content).length === listedLength);
+    const targets = long.filter(draft => !fresh(texts.current.get(key(draft)), draft));
     let next = 0, failed = 0, stopped = false;
     setProgress(p => ({ loading: targets.length > 0, failed: 0, version: p.version + 1 }));
     async function read() {
@@ -40,7 +43,7 @@ export function useFullTexts(list: Draft[], searching: boolean) {
       if (!stopped) setProgress(p => ({ loading: false, failed, version: p.version + 1 }));
     });
     return () => { stopped = true; };
-  }, [list, searching]);
+  }, [wanted, searching]);
   const documents = useMemo(() => searching ? list.map(draft => {
     const full = fresh(texts.current.get(key(draft)), draft);
     return full ? { ...draft, document: { ...draft.document, content: full.content } } : draft;

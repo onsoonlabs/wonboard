@@ -54,14 +54,18 @@ test("search says so when a post could not be read to the end, and tries again n
 
 test("search shows that it is still reading long posts", async ({ page, request }) => {
   await open(page, request);
-  let release = () => {};
+  let release = () => {}, reads = 0;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/documents/long", async route => { await held; await route.continue(); });
+  await page.route("**/api/documents/long", async route => { reads++; await held; await route.continue(); });
   await search(page).fill("harbour");
   await expect(page.getByText("Searching the rest of long posts…")).toBeVisible();
+  // 그동안 열린 글이 저장돼도 읽던 글을 처음부터 다시 읽지 않는다.
+  await page.getByRole("textbox", { name: "Document body" }).fill("Editing while searching");
+  await expect(page.locator(".save-state")).toHaveText("Saved to my Site");
   release();
   await expect(rows(page)).toHaveText(["Long post"]);
   await expect(page.getByText("Searching the rest of long posts…")).toHaveCount(0);
+  expect(reads).toBe(1);
 });
 
 test("search uses the newer text after another device changes a long post", async ({ page, request }) => {

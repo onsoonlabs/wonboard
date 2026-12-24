@@ -103,6 +103,29 @@ async function move(page: Page) {
 async function openTrash(page: Page, locale = "en") {
   await page.locator(".writing-library > footer").getByRole("button", { name: locale === "en" ? /^Trash/ : /^휴지통/ }).click();
 }
+test("a stale trash restore keeps the current document editable", async ({ page, request }) => {
+  const { id } = await seed(request);
+  const { document } = newDraft("en"), path = `/api/documents/${document.documentId}`;
+  const trashed = await request.put(path, { headers, data: { ...document, title: "Document B", trashedAt: new Date().toISOString() } });
+  expect(trashed.status()).toBe(200);
+  await page.goto("/");
+  const editor = page.getByRole("textbox", { name: "Document body" });
+  await expect(editor).toContainText("Saved original");
+  await editor.fill("Editing A");
+  await expect(page.locator(".save-state")).toHaveText("Saved to my Site");
+  await openTrash(page);
+  await expect(page.locator(".trash-row")).toContainText("Document B");
+  const { trashedAt: _trashedAt, ...restored } = await trashed.json();
+  expect((await request.put(path, { headers, data: restored })).status()).toBe(200);
+  await page.getByRole("button", { name: "Restore document", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("The selected document changed elsewhere");
+  await expect(page.locator(".trash-row")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to my writing", exact: true }).click();
+  await expect(page.locator(".document-list")).toContainText("Document B");
+  await expect(editor).toContainText("Editing A");
+  await editor.fill("Continued editing");
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Continued editing");
+});
 test("resume refreshes a suspended monotonic clock, fails closed and retries without revoking photos", async ({ page, request }) => {
   const { id, url } = await seed(request, true);
   await page.addInitScript(() => Object.defineProperty(performance, "now", { value: () => 1000 }));

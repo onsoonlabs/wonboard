@@ -3,6 +3,7 @@ import { newDraft, type WriterDocument } from "@wonboard/document";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { syntheticPng } from "../helpers/sites-runtime";
+import { unzipSync, strFromU8 } from "../../packages/document/node_modules/fflate/esm/index.mjs";
 
 const headers = { "X-Wonboard-Test-User": "owner-fixture", Origin: "http://127.0.0.1:5174" };
 test.beforeEach(async ({ request, context }) => {
@@ -367,6 +368,61 @@ test("leaving the page during a save does not leave a copy of saved work behind"
   release();
   await expect.poll(async () => JSON.stringify(await (await request.get(`/api/documents/${id}`, { headers })).json())).toContain("Only edit");
   await expectCachedEdits(page, "Only edit", false);
+});
+test("edits come back to a post whose attachment was removed from the library", async ({ page, context, request }) => {
+  const { id } = await seed(request), path = `/api/documents/${id}`, bytes = Buffer.from("private notes");
+  expect((await request.put("/api/files/notes?name=notes.txt", { headers: { ...headers, "Content-Type": "text/plain" }, data: bytes })).status()).toBe(201);
+  const stored = await (await request.get(path, { headers })).json();
+  stored.files = { notes: { id: "notes", originalName: "notes.txt", mime: "text/plain", size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
+  stored.content.content.push({ type: "paragraph", content: [{ type: "fileRef", attrs: { fileId: "notes", label: "notes.txt" } }] });
+  expect((await request.put(path, { headers, data: stored })).status()).toBe(200);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Document body" })).toContainText("notes.txt");
+  await failDocumentPuts(page);
+  await page.getByRole("textbox", { name: "Add title" }).fill("Edited title");
+  await expect(page.locator(".notice.error")).toBeVisible();
+  await expectCachedEdits(page, "Edited title");
+  await page.close();
+  // 다른 글을 먼저 열어 두면 이 글의 첨부는 아직 읽지 않은 상태다.
+  const other = newDraft("en").document;
+  expect((await request.put(`/api/documents/${other.documentId}`, { headers, data: { ...other, title: "Other post" } })).status()).toBe(200);
+  expect((await request.patch("/api/files/notes", { headers, data: { revision: 1, trashedAt: "requested" } })).status()).toBe(200);
+  expect((await request.delete("/api/files/notes", { headers, data: { revision: 2 } })).status()).toBe(200);
+  page = await context.newPage(); await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Other post");
+  await page.getByRole("button", { name: "Recover edits", exact: true }).click();
+  await expect(page.locator(".recovery-notice")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Edited title");
+  expect((await (await request.get(path, { headers })).json()).title).toBe("Edited title");
+  expect(await (await request.get(`${path}/files/notes`, { headers })).text()).toBe("private notes");
+  expect(await (await request.get("/api/files", { headers })).json()).toEqual([]);
+});
+test("a copy that could not be recovered can be told apart and saved as a ZIP", async ({ page, context, request }) => {
+  await seed(request);
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto("/");
+    await expect(tab.getByRole("textbox", { name: "Document body" })).toContainText("Saved original");
+    await failDocumentPuts(tab);
+  }
+  for (const [tab, text] of [[page, "Copy one"], [other, "Copy two"]] as const) {
+    await tab.getByRole("textbox", { name: "Document body" }).fill(text);
+    await expect(tab.locator(".notice.error")).toBeVisible();
+    await expectCachedEdits(tab, text);
+  }
+  await page.close(); await other.close();
+  page = await context.newPage(); await failDocumentPuts(page); await page.goto("/");
+  const notice = page.locator(".recovery-notice").filter({ hasText: "Copy one" });
+  await expect(page.locator(".recovery-notice")).toHaveCount(2);
+  await expect(notice.locator("time")).toBeVisible();
+  await notice.getByRole("button", { name: "Recover edits", exact: true }).click();
+  await expect(page.locator(".notice.error")).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await notice.getByRole("button", { name: "Download backup (.zip)", exact: true }).click();
+  const entries = unzipSync(new Uint8Array(await readFile((await (await downloading).path())!)));
+  expect(strFromU8(entries["document.json"])).toContain("Copy one");
+  await expect(page.locator(".recovery-notice")).toHaveCount(2);
+  await expectCachedEdits(page, "Copy one");
 });
 test("signing out waits until a copy that could not be recovered is recovered or discarded", async ({ page, context, request }) => {
   await seed(request); await page.goto("/");

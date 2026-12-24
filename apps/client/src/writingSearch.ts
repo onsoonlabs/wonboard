@@ -5,7 +5,7 @@ import { newestDraftFirst } from "./storage";
 
 type Find = ReturnType<typeof prepareTextSearch>;
 // 검색어를 둔 채 글을 쓰면 목록 전체를 다시 훑는다. 바뀌지 않은 본문은 마지막 결과를 그대로 쓴다.
-type Body = { text: string; locale?: Locale; find?: Find; query?: string; hit?: ReturnType<Find> };
+type Body = { text: string; find?: Find; query?: string; hit?: ReturnType<Find>[number] };
 const bodies = new WeakMap<ContentNode, Body>();
 
 function bodyOf({ document }: Draft): Body {
@@ -40,13 +40,9 @@ export function searchDrafts(list: Draft[], query: string, locale: Locale): Row[
     const body = bodyOf(draft);
     // 모르는 형식의 본문은 뜻을 알 수 없으니 제목으로만 찾는다.
     const known = draft.document.schemaVersion === 1;
-    if (known && (!body.find || body.locale !== locale)) {
-      body.find = prepareTextSearch(body.text, locale);
-      body.locale = locale;
-      body.query = undefined;
-    }
     if (known && body.query !== query) {
-      body.hit = body.find!(query);
+      body.find ??= prepareTextSearch(body.text);
+      [body.hit] = body.find(query, 1);
       body.query = query;
     }
     const hit = known ? body.hit : undefined;

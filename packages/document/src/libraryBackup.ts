@@ -17,6 +17,7 @@ const reason = (error: unknown) => error instanceof Error ? error.message : "sto
 /** Every library file outside the trash, read and checked one at a time. */
 export async function exportLibraryBackup(library: {
   list(): Promise<LibraryFile[]>;
+  unreadable?(): Promise<string[]>;
   load(id: string): Promise<{ file: LibraryFile; blob: Blob }>;
 }) {
   const archive = storedZip();
@@ -37,6 +38,8 @@ export async function exportLibraryBackup(library: {
       manifest.skipped.push({ id: item.id, filename: item.filename, reason: reason(error) });
     }
   }
+  for (const id of await library.unreadable?.() ?? [])
+    manifest.skipped.push({ id, filename: id, reason: "invalidDocument" });
   await archive.add("manifest.json", new Blob([JSON.stringify(manifest)]));
   return { blob: archive.finish(), manifest };
 }

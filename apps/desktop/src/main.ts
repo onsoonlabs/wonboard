@@ -54,11 +54,12 @@ if (ownsLock) void app.whenReady().then(() => {
       pageSize: "A4", displayHeaderFooter: false }));
   });
   ipcMain.handle("ui:locale", (event, value) => { authorize(event); if (value === "ko" || value === "en") locale = value; });
-  for (const operation of ["list", "load", "save", "remove", "filesList", "filesLoad", "filesUpload", "filesChange", "filesRemove"] as const) {
+  for (const operation of ["list", "load", "save", "remove", "filesList", "filesUnreadable", "filesLoad", "filesUpload", "filesChange", "filesRemove"] as const) {
     ipcMain.handle(`drafts:${operation}`, (event, ...args) => {
       authorize(event);
       if (operation === "list") return store.list();
       if (operation === "filesList") return store.filesList();
+      if (operation === "filesUnreadable") return store.filesUnreadable();
       if (operation === "filesLoad") return store.filesLoad(args[0]);
       if (operation === "filesUpload") return store.filesUpload(args[0], args[1]);
       if (operation === "filesChange") return store.filesChange(args[0], args[1], args[2]);

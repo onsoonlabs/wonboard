@@ -13,6 +13,8 @@ export type FileLibrary = {
   now?(): number;
   invalidateClock?(): void;
   list(): Promise<LibraryFile[]>;
+  /** 저장되어 있지만 읽지 못해 목록에서 빠진 파일의 id. 보관함 백업이 누락을 알리는 데 쓴다. */
+  unreadable?(): Promise<string[]>;
   load(id: string): Promise<{ file: LibraryFile; blob: Blob }>;
   upload(file: File): Promise<LibraryFile>;
   change(id: string, revision: number, change: FileChange): Promise<LibraryFile>;

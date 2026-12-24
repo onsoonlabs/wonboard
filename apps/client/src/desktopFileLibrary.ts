@@ -5,6 +5,7 @@ export function openDesktopFileLibrary(): FileLibrary {
   if (!storage) throw new Error("storageFailed");
   return {
     list: () => storage.filesList(),
+    unreadable: () => storage.filesUnreadable(),
     async load(id) {
       const { file, bytes } = await storage.filesLoad(id);
       return { file, blob: new Blob([bytes], { type: file.mime }) };

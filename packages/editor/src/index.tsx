@@ -36,6 +36,7 @@ import { BlockHandle } from "./BlockHandle";
 import { Outline } from "./Outline";
 import { Find } from "./find";
 import { FindBar } from "./FindBar";
+import { countMissingImages, pastedImages } from "./pastedImages";
 import { looksLikeMarkdown, markdownToHtml } from "./markdown";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource-variable/noto-serif-kr";
@@ -72,7 +73,8 @@ export interface WonboardEditorProps {
   desktopEditing?: DesktopEditing;
   onTitleChange(title: string): void;
   onChange(content: ContentNode): void;
-  onImages(files: File[], position: number, editor: EditorType): Promise<void>;
+  onImages(files: File[], position: number, editor: EditorType, pastedCount?: number): Promise<void>;
+  onMissingImages?(count: number): void;
   onReady?(editor: EditorType): void;
   onCloseInspector?(): void;
   onCloseInsert?(): void;
@@ -271,6 +273,7 @@ function wordAt(doc: ProseMirrorNode, pos: number) {
 
 export function WonboardEditor(props: WonboardEditorProps) {
   const latest = useRef(props);
+  const pastedCount = useRef(0);
   latest.current = props;
   const t = translator(props.locale);
   const [tick, setTick] = useState(0);
@@ -363,7 +366,11 @@ export function WonboardEditor(props: WonboardEditorProps) {
     onUpdate: ({ editor }) => {
       latest.current.onChange(editor.getJSON() as ContentNode);
     },
-    onTransaction: () => setTick((n) => n + 1),
+    onTransaction: ({ transaction }) => {
+      // 한도 검사를 통과한 붙여넣기만 여기까지 온다. 사진만 있으면 본문은 그대로일 수 있다.
+      if (transaction.getMeta("paste")) latest.current.onMissingImages?.(pastedCount.current);
+      setTick((n) => n + 1);
+    },
     editorProps: {
       attributes: {
         role: "textbox",
@@ -437,16 +444,20 @@ export function WonboardEditor(props: WonboardEditorProps) {
         },
       },
       handlePaste: (view, event) => {
+        const current = latest.current;
+        if (current.readOnly) return true;
+        const code = view.state.selection.$from.parent.type.spec.code;
+        const html = event.clipboardData?.getData("text/html");
+        pastedCount.current = html && !code ? countMissingImages(pastedImages(html), current.media) : 0;
         const files = Array.from(event.clipboardData?.files ?? []);
         if (!files.length) {
           // 서식 있는 HTML은 그대로 붙이고, 마크다운으로 쓴 글자만 서식으로 바꾼다.
           const text = event.clipboardData?.getData("text/plain") ?? "";
-          if (event.clipboardData?.types.includes("text/html") || view.state.selection.$from.parent.type.spec.code || !looksLikeMarkdown(text))
+          if (event.clipboardData?.types.includes("text/html") || code || !looksLikeMarkdown(text))
             return false;
           return view.pasteHTML(markdownToHtml(text));
         }
-        if (latest.current.readOnly) return true;
-        void latest.current.onImages(files, view.state.selection.from, editor!);
+        void current.onImages(files, view.state.selection.from, editor!, pastedCount.current);
         return true;
       },
       handleDrop: (view, event) => {

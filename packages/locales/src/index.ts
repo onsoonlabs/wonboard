@@ -386,6 +386,8 @@ export const en = {
     "The backup is damaged or incomplete. Nothing was overwritten.",
   invalidLink: "Enter a full https://, http:// or mailto: address.",
   imported: "Backup restored as a new document.",
+  missingImage: "Couldn’t import 1 image. Save it from the original post, then use the “{{button}}” button or drag it here.",
+  missingImages: "Couldn’t import {{count}} images. Save them from the original post, then use the “{{button}}” button or drag them here.",
   busyImages: "Preparing images…",
   restoreHint:
     "Restore adds a new document and never replaces your existing copy.",
@@ -450,6 +452,7 @@ export const en = {
   skip: "Skip to document",
 };
 export type MessageKey = keyof typeof en;
+const missingImageNotice = "사진 {{count}}장은 가져오지 못했어요. 원래 글에서 사진을 저장한 뒤 「{{button}}」 단추로 넣거나 여기에 끌어 놓으세요.";
 export const ko: Record<MessageKey, string> = {
   sharedWriting: "공유 글",
   snapshotSourceUnavailable: "원본 초안을 더 이상 사용할 수 없어. 기존 공유 글은 그대로 유지돼.",
@@ -840,6 +843,8 @@ export const ko: Record<MessageKey, string> = {
   invalidLink:
     "https://, http:// 또는 mailto:로 시작하는 전체 주소를 입력하세요.",
   imported: "백업을 새 문서로 가져왔어요.",
+  missingImage: missingImageNotice,
+  missingImages: missingImageNotice,
   busyImages: "사진을 준비하는 중…",
   restoreHint: "기존 문서를 덮어쓰지 않고 새 문서로 가져옵니다.",
   noCloud: "이 브라우저에 보관",

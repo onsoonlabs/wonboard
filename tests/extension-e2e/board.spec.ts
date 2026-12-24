@@ -1,4 +1,5 @@
-import { expect, type BrowserContext } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { unzipSync } from "../../packages/document/node_modules/fflate/esm/index.mjs";
 import { openEditor, test } from "./fixture";
@@ -11,7 +12,9 @@ async function openBoard(context: BrowserContext) {
   await board.goto("https://board.test/");
   const field = board.locator("[contenteditable]");
   await field.evaluate(node => node.addEventListener("paste", event => {
-    node.setAttribute("data-plain", (event as ClipboardEvent).clipboardData!.getData("text/plain"));
+    const data = (event as ClipboardEvent).clipboardData!;
+    node.setAttribute("data-plain", data.getData("text/plain"));
+    node.setAttribute("data-image", data.files[0]?.type ?? "");
   }));
   return async () => {
     await board.bringToFront();
@@ -35,6 +38,7 @@ test("paste formatting or plain text from a narrow side panel", async ({ extensi
   await expect(editor.locator("table td")).toHaveText("Rose");
   await page.getByRole("button", { name: "Share", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Transfer to a board" });
+  await expect(dialog.getByRole("combobox", { name: "Photo size" })).toHaveCount(0);
   const row = dialog.getByRole("listitem", { name: "Text 1" });
   const formatted = row.getByRole("button", { name: "Copy with formatting" });
   const plain = row.getByRole("button", { name: "Copy plain text" });
@@ -154,4 +158,111 @@ test("split photos into posts, remember the last valid limit and clear it", asyn
   await share.click();
   await expect(limit).toHaveValue("");
   await expect(headings).toHaveCount(0);
+});
+
+async function download(button: Locator) {
+  const downloading = button.page().waitForEvent("download");
+  await button.click();
+  return readFileSync((await (await downloading).path())!);
+}
+
+async function dimensions(page: Page, bytes: Uint8Array) {
+  return page.evaluate(async data => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(data)]));
+    const size = [image.width, image.height];
+    image.close();
+    return size;
+  }, [...bytes]);
+}
+
+async function largePhotos(page: Page) {
+  const [jpg, png] = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 3000; canvas.height = 1500;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "red"; context.fillRect(0, 0, 1500, 1500);
+    context.fillStyle = "blue"; context.fillRect(1500, 0, 1500, 1500);
+    return ["image/jpeg", "image/png"].map(type => canvas.toDataURL(type).split(",")[1]);
+  });
+  const jpeg = Buffer.from(jpg, "base64");
+  // EXIF 방향 6: 왼쪽이 위로 오도록 시계 방향으로 90도 돌린다.
+  const exif = Buffer.from("ffe1002245786966000049492a0008000000010012010300010000000600000000000000", "hex");
+  return [
+    { name: "portrait.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2)]) },
+    { name: "garden.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") },
+  ];
+}
+
+test("resize a portrait for download and paste it as PNG", async ({ extension: { context, id } }) => {
+  const page = await openEditor(context, id);
+  const [portrait] = await largePhotos(page);
+  await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles(portrait);
+  await expect(page.locator(".tiptap img")).toHaveCount(1);
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Transfer to a board" });
+  const size = dialog.getByRole("combobox", { name: "Photo size" });
+  await expect(size.locator("option:checked")).toHaveText("Original size");
+  await size.selectOption({ label: "2048 px long edge" });
+  const jpeg = await download(dialog.getByRole("button", { name: "Save photo" }));
+  expect(jpeg.readUInt16BE()).toBe(0xffd8);
+  expect(jpeg.includes("Exif")).toBe(false);
+  expect(await dimensions(page, jpeg)).toEqual([1024, 2048]);
+
+  const paste = await openBoard(context);
+  await page.bringToFront();
+  await size.selectOption({ label: "1280 px long edge" });
+  await dialog.getByRole("button", { name: "Copy photo" }).click();
+  await expect(dialog.getByText("Copied.", { exact: true })).toBeVisible();
+  const board = await paste();
+  await expect(board).toHaveAttribute("data-image", "image/png");
+  const image = board.locator("img");
+  await expect(image).toHaveCount(1);
+  const [width, height, red] = await image.evaluate(async (node: HTMLImageElement) => {
+    await node.decode();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.drawImage(node, 0, 0);
+    return [node.naturalWidth, node.naturalHeight, context.getImageData(10, 10, 1, 1).data[0]];
+  });
+  expect([width, height]).toEqual([640, 1280]);
+  expect(red).toBeGreaterThan(240);
+});
+
+test("resize a split ZIP, keep small photos and preserve the saved writing and backup", async ({ extension: { context, id } }) => {
+  const page = await openEditor(context, id);
+  await page.getByRole("textbox", { name: "Add title" }).fill("Garden");
+  const small = await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 90 } });
+  const photos = [...await largePhotos(page), { name: "small.png", mimeType: "image/png", buffer: small }];
+  await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles(photos);
+  const images = page.locator(".tiptap img");
+  await expect(images).toHaveCount(3);
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+  const share = page.getByRole("button", { name: "Share", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Transfer to a board" });
+  const size = dialog.getByRole("combobox", { name: "Photo size" });
+  await share.click();
+  await size.selectOption({ label: "1280 px long edge" });
+  await dialog.getByRole("spinbutton").fill("2");
+  const save = dialog.getByRole("button", { name: "Save photo" });
+  expect(await download(save.last())).toEqual(small);
+  const zip = unzipSync(await download(dialog.getByRole("button", { name: "Download all photos (.zip)" })));
+  expect(await dimensions(page, zip["part-1/Garden_001.jpg"])).toEqual([640, 1280]);
+  expect([...zip["part-1/Garden_002.png"].slice(0, 4)]).toEqual([137, 80, 78, 71]);
+  expect(await dimensions(page, zip["part-1/Garden_002.png"])).toEqual([1280, 640]);
+  expect(Buffer.from(zip["part-2/Garden_003.png"])).toEqual(small);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const originals = photos.map(photo => hash(photo.buffer));
+  await page.getByRole("button", { name: "Save to PC", exact: true }).click();
+  const backup = unzipSync(await download(page.getByRole("button", { name: "Download backup (.zip)", exact: true })));
+  expect(Object.keys(backup).filter(path => path.startsWith("media/")).map(path => hash(backup[path])).sort()).toEqual([...originals].sort());
+  await page.reload();
+  await expect(images).toHaveCount(3);
+  expect(await images.evaluateAll(nodes => Promise.all(nodes.map(async node => {
+    const data = await (await fetch((node as HTMLImageElement).src)).arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  })))).toEqual(originals);
+  await share.click();
+  await expect(size.locator("option:checked")).toHaveText("1280 px long edge");
 });

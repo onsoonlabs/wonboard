@@ -1,6 +1,7 @@
 import { attachmentNodes, withoutUnusedMedia, type Draft } from "@wonboard/document";
 import { maxTableImages, tableImageId, tableNodes, type TableImage } from "@wonboard/renderer";
 import { sitesRequest } from "./draftRepository";
+import { renderPhoto } from "./renderPhoto";
 import { renderTableImage, tableAlt, tableImageWidth } from "./tableImage";
 
 export type Publication = { mediaId: string; publicId: string; published: boolean; url: string };
@@ -14,25 +15,18 @@ export async function prepareImageVariants(draft: Draft): Promise<Record<string,
   for (const media of Object.values(snapshot.document.media)) {
     const source = snapshot.blobs[media.id];
     if (!source) throw new Error("missingMedia");
-    const bitmap = await createImageBitmap(source);
-    try {
+    const blob = await renderPhoto(source, media.mime, bitmap => {
       // Render at up to 2× the largest displayed width; never enlarge originals.
       // Re-encoding removes camera metadata without changing the private original.
       const displayWidth = Math.max(...nodes.filter(node => node.attrs?.mediaId === media.id)
         .map(node => Number(node.attrs?.width ?? 600)));
       const width = Math.max(1, Math.min(bitmap.width, Math.round(displayWidth * 2)));
-      const canvas = document.createElement("canvas");
-      canvas.width = width; canvas.height = Math.max(1, Math.round(bitmap.height * width / bitmap.width));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("invalidImage");
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-        value => value ? resolve(value) : reject(new Error("invalidImage")), media.mime, 0.9));
-      const result = await (await sitesRequest(`/api/documents/${snapshot.document.documentId}/media/${media.id}/variant`, {
-        method: "PUT", headers: { "Content-Type": blob.type }, body: blob,
-      })).json();
-      variants[media.id] = result.hash;
-    } finally { bitmap.close(); }
+      return { width, height: Math.max(1, Math.round(bitmap.height * width / bitmap.width)) };
+    });
+    const result = await (await sitesRequest(`/api/documents/${snapshot.document.documentId}/media/${media.id}/variant`, {
+      method: "PUT", headers: { "Content-Type": blob.type }, body: blob,
+    })).json();
+    variants[media.id] = result.hash;
   }
   return variants;
 }

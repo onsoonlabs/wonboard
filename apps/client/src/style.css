@@ -920,6 +920,8 @@ button:not(.icon-button):hover:enabled {
 
 .board-dialog { overflow-wrap: anywhere; }
 .board-dialog header button { flex-shrink: 0; }
+.board-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-limit input { width: 6em; max-width: 100%; min-height: 40px; }
 .board-dialog ol { padding-left: 1.5em; }
 .board-dialog li { border-top: 1px solid #ddd; padding: 14px 0; }
 .board-dialog li::marker { font-weight: bold; }

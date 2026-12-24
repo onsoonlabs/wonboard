@@ -127,13 +127,20 @@ function boardInline(node: ContentNode) {
   }).join("");
 }
 
-/** 사진을 한 층씩 밖으로 꺼내고 양쪽 글은 같은 블록으로 감싼다. */
-function boardParts(node: ContentNode): ContentNode[] {
+type BoardPart = ContentNode | "postBreak";
+
+/** 사진과 편 경계를 한 층씩 밖으로 꺼내고 양쪽 글은 같은 블록으로 감싼다. */
+function boardParts(node: ContentNode, endsPost: (photo: ContentNode) => boolean): BoardPart[] {
   if (node.type === "fileRef") return [{ type: "text", text: String(node.attrs?.label) }];
-  if (node.type === "media" && node.attrs?.caption)
-    return [node, { type: "paragraph", content: [{ type: "text", text: String(node.attrs.caption) }] }];
+  if (node.type === "media") {
+    const parts: BoardPart[] = [node];
+    if (node.attrs?.caption) parts.push({ type: "paragraph", content: [{ type: "text", text: String(node.attrs.caption) }] });
+    // 설명은 앞 사진에 붙이고, 그 뒤부터 다음 사진까지의 글은 다음 편으로 보낸다.
+    if (endsPost(node)) parts.push("postBreak");
+    return parts;
+  }
   if (!node.content?.length) return [node];
-  const parts: ContentNode[] = [];
+  const parts: BoardPart[] = [];
   let content: ContentNode[] = [], first = 0;
   function flush() {
     if (!content.length) return;
@@ -145,8 +152,8 @@ function boardParts(node: ContentNode): ContentNode[] {
     content = [];
   }
   for (const [index, child] of node.content.entries()) {
-    for (const part of boardParts(child)) {
-      if (part.type === "media") { flush(); parts.push(part); }
+    for (const part of boardParts(child, endsPost)) {
+      if (part === "postBreak" || part.type === "media") { flush(); parts.push(part); }
       else {
         if (!content.length) first = index;
         content.push(part);
@@ -157,27 +164,45 @@ function boardParts(node: ContentNode): ContentNode[] {
   return parts;
 }
 
-type BoardStep = { type: "title"; text: string } | { type: "photo"; id: string }
+export type BoardStep = { type: "title"; text: string } | { type: "photo"; id: string }
   | { type: "text"; text: string; content: ContentNode };
+export type BoardPost = { steps: BoardStep[]; photoIds: string[] };
 
 // 사진만 든 목록 항목에도 빈 문단이 있다. 번호나 기호만으로 글 덩이를 만들지 않는다.
 function hasBoardContent(node: ContentNode): boolean {
   return node.type === "horizontalRule" || node.type === "video" || !!node.text?.trim() || !!node.content?.some(hasBoardContent);
 }
 
-export function boardSteps(document: WriterDocument) {
-  const steps: BoardStep[] = [];
-  if (document.title.trim()) steps.push({ type: "title", text: document.title });
-  for (const content of boardParts(document.content)) {
-    if (content.type === "media") {
+export function boardPosts(document: WriterDocument, perPost?: number) {
+  const isPhoto = (node: ContentNode) => node.type === "media" && Object.hasOwn(document.media, String(node.attrs?.mediaId));
+  const total = perPost ? attachmentNodes(document.content).filter(isPhoto).length : 0;
+  let seen = 0;
+  function endsPost(photo: ContentNode) {
+    if (!perPost || !isPhoto(photo)) return false;
+    seen++;
+    return seen < total && seen % perPost === 0;
+  }
+  let post: BoardPost = { steps: [], photoIds: [] };
+  const posts = [post];
+  if (document.title.trim()) post.steps.push({ type: "title", text: document.title });
+  for (const content of boardParts(document.content, endsPost)) {
+    if (content === "postBreak") {
+      post = { steps: [], photoIds: [] };
+      posts.push(post);
+    } else if (isPhoto(content)) {
       const id = String(content.attrs?.mediaId);
-      if (Object.hasOwn(document.media, id)) steps.push({ type: "photo", id });
+      post.photoIds.push(id);
+      post.steps.push({ type: "photo", id });
     } else if (hasBoardContent(content)) {
       const text = documentLines(content, boardInline).join("\n");
-      steps.push({ type: "text", text, content });
+      post.steps.push({ type: "text", text, content });
     }
   }
-  return steps;
+  return posts;
+}
+
+export function boardSteps(document: WriterDocument) {
+  return boardPosts(document)[0].steps;
 }
 
 // ── 마크다운 ──

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { newDraft, sha256, type ContentNode, type Draft } from "@wonboard/document";
+import { limits, newDraft, sha256, type ContentNode, type Draft } from "@wonboard/document";
 import { unzipSync, strFromU8 } from "../../packages/document/node_modules/fflate";
 import { Marked } from "../../packages/editor/node_modules/marked";
-import { boardSteps, markdownFile, textFile, toMarkdown, toPlainText } from "../../apps/client/src/pcSave";
+import { boardPosts, boardSteps, imageNames, markdownFile, textFile, toMarkdown, toPlainText } from "../../apps/client/src/pcSave";
+import { photoZip } from "../../apps/client/src/boardPhotos";
 import { boardHtml } from "../../apps/client/src/htmlExport";
 import { wordFile } from "../../apps/client/src/wordSave";
 
@@ -52,6 +53,55 @@ describe("게시판용으로 옮기기", () => {
     const { document } = await draftWith([paragraph()]);
     expect(boardSteps(document)).toEqual([{ type: "title", text: "제주 여행" }]);
     expect(await parts(paragraph())).toEqual([]);
+  });
+  it.each([0, 1, 20, 21, 40])("사진 %i장을 스무 장씩 나눠도 제목과 글, 사진이 순서대로 한 번씩 나온다", async count => {
+    const { document } = await draftWith([], Array.from({ length: count }, (_, i) => `${i}.png`));
+    document.content.content = document.content.content!.flatMap((node, i) => [paragraph(text(`소개 ${i}`)), node]);
+    document.content.content.push(paragraph(text("끝")));
+    const original = structuredClone(document);
+    const posts = boardPosts(document, 20);
+    expect(posts.map(post => post.photoIds.length)).toEqual(count > 20 ? [20, count - 20] : [count]);
+    expect(posts[0].steps[0]).toEqual({ type: "title", text: document.title });
+    if (count > 20) expect(posts[1].steps[0]).toMatchObject({ text: "소개 20" });
+    expect(posts.flatMap(post => post.steps)).toEqual(boardSteps(document));
+    expect(posts.flatMap(post => post.steps.flatMap(step => step.type === "photo" ? [step.id] : step.text.split("\n"))))
+      .toEqual([document.title, ...Array.from({ length: count }, (_, i) =>
+        [`소개 ${i}`, `photo-${i}`, ...(i === 0 ? ["바닷가"] : [])]).flat(), "끝"]);
+    expect(posts.at(-1)!.steps.at(-1)).toMatchObject({ text: count === 1 ? "바닷가\n끝" : "끝" });
+    expect(document).toEqual(original);
+  });
+  it("목록 속 앞 사진 설명은 앞 편에, 다음 사진 소개는 서식과 함께 다음 편에 남긴다", async () => {
+    const { document } = await draftWith([], ["바다.png"]);
+    document.content.content = [{ type: "orderedList", attrs: { start: 3 }, content: [
+      item(paragraph(text("처음")), image("바닷가"), paragraph(text("다음", { type: "bold" })), image("파도")),
+      item(paragraph(text("끝"))),
+    ] }];
+    const posts = boardPosts(document, 1);
+    expect(posts.map(post => post.steps.map(step => step.type === "photo" ? step.id : step.text))).toEqual([
+      ["제주 여행", "3. 처음", "photo-0", "   바닷가"], ["   다음", "photo-0", "   파도\n4. 끝"],
+    ]);
+    const html = posts.map(post => post.steps.map(step => step.type === "text" ? boardHtml(step.content, document.locale) : "").join(""));
+    expect(html[0]).toContain("바닷가");
+    expect(html[0]).not.toContain("다음");
+    expect(html[1]).toContain("<strong>다음</strong>");
+    expect(html[1]).not.toContain("바닷가");
+  });
+  it("연속으로 같은 사진이 나와도 장수에 넣고 ZIP에는 편마다 한 번만 담는다", async () => {
+    const draft = await draftWith([], ["바다.png"]);
+    draft.document.content.content = [image(), image(), image()];
+    const names = imageNames(draft.document);
+    const posts = boardPosts(draft.document, 2);
+    expect(posts.map(post => post.photoIds)).toEqual([["photo-0", "photo-0"], ["photo-0"]]);
+    const archive = await photoZip(draft, names, posts);
+    expect(Object.keys(unzipSync(archive))).toEqual(["part-1/바다.png", "part-2/바다.png"]);
+    expect(Object.keys(unzipSync(await photoZip(draft, names, boardPosts(draft.document, 3))))).toEqual(["바다.png"]);
+    const original = limits.archiveBytes;
+    try {
+      for (const limit of [draft.blobs["photo-0"].size, archive.byteLength - 1]) {
+        limits.archiveBytes = limit;
+        await expect(photoZip(draft, names, posts)).rejects.toMatchObject({ code: "archiveLimit" });
+      }
+    } finally { limits.archiveBytes = original; }
   });
   it("글상자와 인용을 사진 양쪽에 남기고 연속 사진 뒤에 설명을 붙인다", async () => {
     const steps = await parts({ type: "textBox", attrs: { backgroundColor: "#fff4d6" }, content: [

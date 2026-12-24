@@ -358,27 +358,14 @@ export function createChecker(data) {
     // Noun replacements belong in sourced, bounded orthography rules.
     return [...new Set(suggestions)].slice(0,5);
   }
-  return function check(text,words=[],boundary={}) {
-    const personal=Array.isArray(words)?preparePersonalWords(words):words,results=[];
-    const mixedKorean=/[가-힣]/.test(text);
-    // Spacing analysis depends on the word and this check's dictionary only.
-    // Reuse it for repeated words; context rules and offsets stay per occurrence.
-    const spacingResults=new Map();
-    let auxiliaryRepairEnd=0;
-    const repositoryNames=[...text.matchAll(/https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/([A-Za-z0-9_.-]+)/gi)].flatMap(m=>{
-      const name=m[1].toLowerCase();
-      const trimmed=name.replace(/\.+$/,'');
-      return [name,trimmed,trimmed.replace(/\.git$/,'')];
-    });
+  // 교정하지 않을 구간을 모은다. 식별자·주소·코드·인용한 외국어는 후보를 만들기 전에 정해진다.
+  function protectedSpans(text) {
     // A parenthetical Romance-language name is not English edit-distance
     // input. Keep the words reviewable and preserve the surrounding prose.
     const foreignGlosses=[...text.matchAll(/\([a-z]+(?:\s+[a-z]+){0,2}\s+(?:de|del|du|des)\s+[a-z]+(?:\s+[a-z]+){0,2}\)/gi)].map(m=>[m.index,m.index+m[0].length]);
     // Preserve this established French idiom as a phrase, without allowlisting
     // its component word lettres in ordinary English prose.
     const protectedForeignPhrases=[...text.matchAll(/\bhomme\s+des\s+lettres\b/gi)].map(m=>[m.index,m.index+m[0].length]);
-    // A name stated explicitly in the same input also identifies earlier
-    // mentions. Keep the identity reviewable without inventing internal gaps.
-    const statedKoreanNames=[...text.matchAll(/(?:이름|제품명|상표명)(?:이|은)[ \u00a0]+([가-힣]{2,}?)(?:이지만|입니다|이라고|이라서|이에요)(?=$|[^가-힣])/gu)].map(m=>m[1]);
     const urlSpans=[...text.matchAll(/https?:\/\/[^\s]+/gi)].map(m=>{
       // A comma/semicolon after a bare host separates adjacent prose.
       // Keep the same characters inside a path or query as part of the URL.
@@ -430,16 +417,16 @@ export function createChecker(data) {
       const end=m[0].search(/\s*\(/);excluded.push([m.index,m.index+end]);
     }
     for(const m of text.matchAll(/\bde facto\b/gi))excluded.push([m.index,m.index+m[0].length]);
-    results.push(...englishGrammar(text,[...excluded,...foreignGlosses],personal));
-    const quotedEnds=new Set([...text.matchAll(/"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’|「[^」\n]+」|『[^』\n]+』|\([^()\n]+\)|\[[^\[\]\n]+\]/g)].map(m=>m.index+m[0].length));
-    function emit(from,to,language,type,suggestions,base) {results.push({from,to,original:text.slice(from,to),language,type,suggestions,base,applicable:suggestions.length>0,reason:type==='unknown'?'Not in the selected vocabulary':'Prototype lexical candidate; rule source not yet verified'});}
+    return {excluded,foreignGlosses};
+  }
+  // 단어로 나누기 전에 여러 단어에 걸친 띄어쓰기와 단위 표기를 고친다. 단어 검사는 여기서 고친 구간을 건너뛴다.
+  function repairPhrases(text,personal,excluded,results,emit) {
     // In the paired expression “~ㄹ 듯 말 듯 하다”, keep the independent
     // boundary repair on 말듯 limited to a validated adnominal host.
     for(const m of text.matchAll(/([가-힣]+)[ \u00a0]*듯[ \u00a0]+(말듯)(?=[ \u00a0]+하다(?:요)?(?=$|[^가-힣ㄱ-ㅎㅏ-ㅣ]))/g)){
       const host=m[1],from=m.index+m[0].lastIndexOf(m[2]),to=from+m[2].length;
       if(!morphology.predicate(host)?.adnominal||personal.has(m[2])||personal.has(m[0])||excluded.some(([a,b])=>from<b&&to>a))continue;
-      emit(from,to,'ko','spacing',['말 듯']);
-      results.at(-1).reason='Separate 말 듯 in the paired expression ~ㄹ 듯 말 듯 하다';
+      emit(from,to,'ko','spacing',['말 듯']).reason='Separate 말 듯 in the paired expression ~ㄹ 듯 말 듯 하다';
     }
     // These boundaries require a complete preceding predicate or an explicit
     // sentence context; a bare substring could also be a lexical compound.
@@ -469,15 +456,14 @@ export function createChecker(data) {
     ])for(const m of text.matchAll(pattern)){
       const from=m.index,to=from+m[0].length;
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||personal.has(m[0])||excluded.some(([a,b])=>from<b&&to>a))continue;
-      emit(from,to,'ko','spacing',[replace(m[0])]);results.at(-1).reason=reason;
+      emit(from,to,'ko','spacing',[replace(m[0])]).reason=reason;
     }
     // An attested action noun joins 해, while the auxiliary 주다 keeps its
     // permitted boundary. Require both complete predicate forms.
     for(const match of text.matchAll(/([가-힣]{2,})[ \u00a0]+(해[가-힣]+)(?=$|[^가-힣])/g)){
       const from=match.index,to=from+match[0].length,host=match[1],auxiliary=match[2].slice(1);
       if(actionNouns.has(host)&&morphology.predicate(host+'해')&&morphology.predicate(auxiliary)?.root==='주'&&!personal.has(match[0])&&!excluded.some(([a,b])=>from<b&&to>a)){
-        emit(from,to,'ko','spacing',[host+'해 '+auxiliary]);
-        results.at(-1).reason='Join the action noun with 해 and separate auxiliary 주다';
+        emit(from,to,'ko','spacing',[host+'해 '+auxiliary]).reason='Join the action noun with 해 and separate auxiliary 주다';
       }
     }
     // Validate the complete quantity before separating its independent
@@ -489,8 +475,7 @@ export function createChecker(data) {
       if(['주','월','연','일'].includes(m[1])&&!currency)continue;
       if(m[3]&&!currency)continue;
       if(tail&&!sets.josa.has(tail)&&morphology.predicate(tail)?.root!=='이')continue;
-      emit(from,to,'ko','spacing',[m[1]+' '+m[2]+(m[3]??'')+(m[3]?' ':m[4])+m[5]+tail]);
-      results.at(-1).reason='Separate the independent quantity modifier while preserving the numeric range and validated unit';
+      emit(from,to,'ko','spacing',[m[1]+' '+m[2]+(m[3]??'')+(m[3]?' ':m[4])+m[5]+tail]).reason='Separate the independent quantity modifier while preserving the numeric range and validated unit';
     }
     // Frequency nouns precede a counted occurrence; a duration phrase
     // precedes dependent noun 차. Neither rule separates an identifier.
@@ -498,15 +483,13 @@ export function createChecker(data) {
       const from=m.index,to=from+m[0].length,tail=m[3].startsWith('씩')?m[3].slice(1):m[3];
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||/[A-Za-z0-9_가-힣]/.test(text[to]||'')||personal.has(m[0])||excluded.some(([a,b])=>from<b&&to>a))continue;
       if(tail&&!sets.josa.has(tail))continue;
-      emit(from,to,'ko','spacing',[m[1]+' '+m[2]+m[3]]);
-      results.at(-1).reason='Separate the frequency noun from a counted occurrence while preserving its unit and particle';
+      emit(from,to,'ko','spacing',[m[1]+' '+m[2]+m[3]]).reason='Separate the frequency noun from a counted occurrence while preserving its unit and particle';
     }
     for(const m of text.matchAll(/(\d+(?:[.,]\d+)*[ \u00a0]*(?:개월|시간|년|달|주|일|분|초))차([가-힣]*)/g)){
       const from=m.index,to=from+m[0].length;
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||/[A-Za-z0-9_가-힣]/.test(text[to]||'')||personal.has(m[0])||excluded.some(([a,b])=>from<b&&to>a))continue;
       if(m[2]&&!sets.josa.has(m[2])&&morphology.predicate(m[2])?.root!=='이')continue;
-      emit(from,to,'ko','spacing',[m[1]+' 차'+m[2]]);
-      results.at(-1).reason='Dependent noun 차 follows the complete duration phrase, unlike a numeral ordinal such as 제1차';
+      emit(from,to,'ko','spacing',[m[1]+' 차'+m[2]]).reason='Dependent noun 차 follows the complete duration phrase, unlike a numeral ordinal such as 제1차';
     }
     // Numeric attachments otherwise skip the token scanner to protect IDs.
     // A consonant-final counting unit still takes past copula 이었-, with
@@ -515,8 +498,7 @@ export function createChecker(data) {
       const from=m.index,to=from+m[0].length,unit=m[2],ending=m[3];
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||/[A-Za-z0-9_가-힣]/.test(text[to]||'')||excluded.some(([a,b])=>from<b&&to>a))continue;
       if(personal.has(unit+'이였'+ending)||(unit.charCodeAt(unit.length-1)-0xac00)%28===0||morphology.predicate('이었'+ending)?.root!=='이')continue;
-      emit(from,to,'ko','spelling',[m[1]+unit+'이었'+ending]);
-      results.at(-1).reason='Consonant-final counting unit followed by past copula 이었-; preserve the numeral';
+      emit(from,to,'ko','spelling',[m[1]+unit+'이었'+ending]).reason='Consonant-final counting unit followed by past copula 이었-; preserve the numeral';
     }
     // Read only explicit measurement symbols, never arbitrary Latin names.
     // Reuse Korean allomorph rules and retain the author's number and unit.
@@ -530,8 +512,7 @@ export function createChecker(data) {
       const reading='미터';
       const repair=orthography(reading+m[2],sets,personal,knownOrthographicPredicate,w=>w===reading);
       if(!repair)continue;
-      emit(from,to,'ko','spelling',repair.suggestions.map(s=>m[0].slice(0,-m[2].length)+s.slice(reading.length)));
-      results.at(-1).reason='Particle allomorph follows the Korean reading of the explicit measurement unit';
+      emit(from,to,'ko','spelling',repair.suggestions.map(s=>m[0].slice(0,-m[2].length)+s.slice(reading.length))).reason='Particle allomorph follows the Korean reading of the explicit measurement unit';
     }
     // A calendar month may keep its digit attached, but 말/초 are separate
     // dependent nouns. Do not scan inside identifiers, URLs, or code.
@@ -541,8 +522,7 @@ export function createChecker(data) {
       const parts=m[0].match(/^(\d+[년월일])(말|초|달|날)(.*)$/);
       if(parts[1].endsWith('일')?parts[2]!=='날':parts[2]==='날'||parts[2]==='달'&&!parts[1].endsWith('월'))continue;
       if(parts[3]&&!sets.josa.has(parts[3])&&morphology.analyze(parts[2]+parts[3],new Set())?.base!==parts[2])continue;
-      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+parts[3]]);
-      results.at(-1).reason=['말','초'].includes(parts[2])
+      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+parts[3]]).reason=['말','초'].includes(parts[2])
         ?`Calendar ${parts[1].endsWith('월')?'month':'year'} followed by dependent noun 말/초`
         :'Calendar date followed by a separate noun 달/날; retain the author’s wording';
     }
@@ -559,8 +539,7 @@ export function createChecker(data) {
       // Validate the entire tail instead of listing observed sentences.
       const copulaTail=morphology.predicate(tail)?.root==='이';
       if(tail&&!sets.josa.has(tail)&&!rangeTail&&!copulaTail)continue;
-      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+tail]);
-      results.at(-1).reason='Separate the written numeric scale from its counting or currency unit';
+      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+tail]).reason='Separate the written numeric scale from its counting or currency unit';
     }
     // Arabic numerals may attach to their unit. The following independent
     // duration/comparison word still needs a boundary; preserve the number.
@@ -570,8 +549,7 @@ export function createChecker(data) {
       const parts=m[0].match(/^(\d+(?:[.,]\d+)*(?:개월|시간|년|달|일|시|분|초|원|억|만|번|개|명|칸|kg|km|cm|mm|%))(동안|이상|이하|넘게|정도|만에|전|후)(.*)$/);
       if(!parts||parts[3]&&!sets.josa.has(parts[3])&&morphology.analyze(parts[2]+parts[3],new Set())?.base!==parts[2])continue;
       if(['전','후','만에'].includes(parts[2])&&!/(?:개월|시간|년|달|일|시|분|초)$/.test(parts[1]))continue;
-      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+parts[3]]);
-      results.at(-1).reason='Preserve Arabic numeral plus unit; separate the following duration or comparison word';
+      emit(from,to,'ko','spacing',[parts[1]+' '+parts[2]+parts[3]]).reason='Preserve Arabic numeral plus unit; separate the following duration or comparison word';
     }
     // A percentage is a complete quantity. Keep its attached particles and
     // copula, but separate a following independently recognized word.
@@ -585,8 +563,7 @@ export function createChecker(data) {
       const suffix=word.match(/^(가량|짜리|쯤|대|여|권)([가-힣]*)$/);
       if(suffix&&(!suffix[2]||sets.josa.has(suffix[2])||morphology.predicate(suffix[2])?.root==='이'))continue;
       if(!predicate&&!(nominal?.kind==='noun'&&!nominal.unknown)&&!recognizedNoun(word))continue;
-      emit(from,to,'ko','spacing',[m[1]+' '+word]);
-      Object.assign(results.at(-1),{ambiguous:true,reason:'Separate the independent word after a percentage while preserving attached particles and copulas'});
+      Object.assign(emit(from,to,'ko','spacing',[m[1]+' '+word]),{ambiguous:true,reason:'Separate the independent word after a percentage while preserving attached particles and copulas'});
     }
     // Verified lexical compounds, not a general noun-concatenation rule.
     // Keep particles/copulas intact and never cross a line or protected span.
@@ -596,23 +573,20 @@ export function createChecker(data) {
       if(m[2]&&!sets.josa.has(m[2])&&morphology.predicate(m[2])?.root!=='이')continue;
       const joined=m[1].replace(/[ \u00a0]/g,'')+m[2];
       const repair=orthography(joined,sets,personal,knownOrthographicPredicate,knownOrthographicNoun);
-      emit(from,to,'ko',repair?'spelling':'spacing',repair?.suggestions??[joined]);
-      results.at(-1).reason=repair?repair.reason+'; also restore the lexical compound boundary':'Preserve the verified lexical compound and its following particle';
+      emit(from,to,'ko',repair?'spelling':'spacing',repair?.suggestions??[joined]).reason=repair?repair.reason+'; also restore the lexical compound boundary':'Preserve the verified lexical compound and its following particle';
     }
     for(const [source,replacement] of candidateJoinedPhrases){
       for(let from=text.indexOf(source);from!==-1;from=text.indexOf(source,from+source.length)){
         const to=from+source.length;
         if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||/[A-Za-z0-9_가-힣]/.test(text[to]||'')||personal.has(source)||excluded.some(([a,b])=>from<b&&to>a)||results.some(f=>from<f.to&&to>f.from))continue;
-        emit(from,to,'ko','spacing',[replacement]);
-        Object.assign(results.at(-1),{ambiguous:true,reason:'Joined expression candidate; confirm intended usage'});
+        Object.assign(emit(from,to,'ko','spacing',[replacement]),{ambiguous:true,reason:'Joined expression candidate; confirm intended usage'});
       }
     }
     for(const m of text.matchAll(/=ㅅ=|개[ \u00a0]+더운|극[ \u00a0]+불호/g)){
       const from=m.index,to=from+m[0].length;
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||(/[A-Za-z0-9_가-힣]/.test(text[to]||'')&&!(m[0].startsWith('극')&&/^였/.test(text.slice(to))))||excluded.some(([a,b])=>from<b&&to>a))continue;
       if(!personal.has(m[0])){
-        emit(from,to,'ko','unknown',[],m[0]);
-        Object.assign(results.at(-1),{ambiguous:true,reviewKind:'community',reason:'Possible informal expression; review or register the intended whole phrase'});
+        Object.assign(emit(from,to,'ko','unknown',[],m[0]),{ambiguous:true,reviewKind:'community',reason:'Possible informal expression; review or register the intended whole phrase'});
       }
       excluded.push([from,to]);
     }
@@ -621,9 +595,37 @@ export function createChecker(data) {
       if(/[A-Za-z0-9_가-힣]/.test(text[from-1]||'')||/[A-Za-z0-9_가-힣]/.test(text[to]||'')||personal.has(m[0])||excluded.some(([a,b])=>from<b&&to>a)||results.some(f=>from<f.to&&to>f.from))continue;
       const hostFrom=from+(m[1]?.length??0),typoFrom=hostFrom+host.length;
       if(host==='프맥'&&!personal.has(host))emit(hostFrom,typoFrom,'ko','unknown',[],host);
-      emit(typoFrom,to,'ko','spelling',[' 때'+tail]);
-      Object.assign(results.at(-1),{ambiguous:true,reason:'Typo 떄 for dependent noun 때 after a nominal; confirm the intended boundary'});
+      Object.assign(emit(typoFrom,to,'ko','spelling',[' 때'+tail]),{ambiguous:true,reason:'Typo 떄 for dependent noun 때 after a nominal; confirm the intended boundary'});
     }
+    return measurementSymbols;
+  }
+  return function check(text,words=[],boundary={}) {
+    const personal=Array.isArray(words)?preparePersonalWords(words):words,results=[];
+    const mixedKorean=/[가-힣]/.test(text);
+    // Spacing analysis depends on the word and this check's dictionary only.
+    // Reuse it for repeated words; context rules and offsets stay per occurrence.
+    const spacingResults=new Map();
+    let auxiliaryRepairEnd=0;
+    const repositoryNames=[...text.matchAll(/https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/([A-Za-z0-9_.-]+)/gi)].flatMap(m=>{
+      const name=m[1].toLowerCase();
+      const trimmed=name.replace(/\.+$/,'');
+      return [name,trimmed,trimmed.replace(/\.git$/,'')];
+    });
+    // A name stated explicitly in the same input also identifies earlier
+    // mentions. Keep the identity reviewable without inventing internal gaps.
+    const statedKoreanNames=[...text.matchAll(/(?:이름|제품명|상표명)(?:이|은)[ \u00a0]+([가-힣]{2,}?)(?:이지만|입니다|이라고|이라서|이에요)(?=$|[^가-힣])/gu)].map(m=>m[1]);
+    const {excluded,foreignGlosses}=protectedSpans(text);
+    results.push(...englishGrammar(text,[...excluded,...foreignGlosses],personal));
+    const quotedEnds=new Set([...text.matchAll(/"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’|「[^」\n]+」|『[^』\n]+』|\([^()\n]+\)|\[[^\[\]\n]+\]/g)].map(m=>m.index+m[0].length));
+    // 만든 후보를 돌려준다. 설명과 속성은 그 후보에 바로 붙여, 사이에 다른 후보가 생겨도 섞이지 않게 한다.
+    function emit(from,to,language,type,suggestions,base) {
+      const item={from,to,original:text.slice(from,to),language,type,suggestions,base,applicable:suggestions.length>0,reason:type==='unknown'?'Not in the selected vocabulary':'Prototype lexical candidate; rule source not yet verified'};
+      results.push(item);
+      return item;
+    }
+    // 더 넓은 범위의 후보로 바꾸기 전에 기존 후보를 뺀다. 어떤 후보를 바꿀 수 있는지는 규칙마다 다르다.
+    const withdraw=item=>results.splice(results.indexOf(item),1);
+    const measurementSymbols=repairPhrases(text,personal,excluded,results,emit);
     const initialRepairSpans=results.filter(f=>f.applicable).map(f=>[f.from,f.to]);
     const tokens=[...text.matchAll(/\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:['’-][\p{Script=Latin}\p{M}]+)*|[가-힣ㄱ-ㅎㅏ-ㅣ]+(?:_[ㄱ-ㅎㅏ-ㅣ]+)*/gu)].flatMap(m=>{
       // A laugh/emoticon suffix must not swallow the preceding word's
@@ -645,8 +647,7 @@ export function createChecker(data) {
       }
       if(word.length>analysisLimit){
         if(!personal.has(word)){
-          emit(from,to,/^\p{Script=Latin}/u.test(word)?'en':'ko','unknown',[],word);
-          Object.assign(results.at(-1),{analysisLimit,reason:`An unbroken span longer than ${analysisLimit} characters needs manual review`});
+          Object.assign(emit(from,to,/^\p{Script=Latin}/u.test(word)?'en':'ko','unknown',[],word),{analysisLimit,reason:`An unbroken span longer than ${analysisLimit} characters needs manual review`});
         }
         continue;
       }
@@ -779,22 +780,21 @@ export function createChecker(data) {
         const shortIdentifier=mixedKorean&&/^[a-z]{2,4}$/.test(word)&&word!=='teh'&&!shortAcronym;
         const consonantIdentifier=/^[a-z]{2,4}$/i.test(word)&&!/[aeiouy]/i.test(word);
         const candidates=shortIdentifier||consonantIdentifier&&(!shortAcronym||text[from-1]==='.')||word.length<=2&&!shortAcronym||/^[A-Z]{2,}$|[a-z][A-Z]|[A-Z].*[A-Z]/.test(word)?[]:titleCandidates??englishSuggestions(word);
-        emit(from,to,'en',candidates.length?'spelling':'unknown',candidates,word);
-        if(shortIdentifier)Object.assign(results.at(-1),{ambiguous:true,reason:'Possible short identifier in Korean prose; no automatic replacement'});
+        const item=emit(from,to,'en',candidates.length?'spelling':'unknown',candidates,word);
+        if(shortIdentifier)Object.assign(item,{ambiguous:true,reason:'Possible short identifier in Korean prose; no automatic replacement'});
       } else {
         const statedName=statedKoreanNames.find(name=>word.startsWith(name)&&(!word.slice(name.length)||sets.josa.has(word.slice(name.length))||morphology.predicate(word.slice(name.length))?.root==='이'));
         const authorName=/^[ \u00a0]+(?:지음|옮김)(?=$|[\s.,!?])/u.test(text.slice(to));
         if(statedName||authorName||contextualProductName(text,from,to,tail=>sets.josa.has(tail)||morphology.predicate(tail)?.root==='이')){
           if(!personal.has(word)){
-            emit(from,to,'ko','unknown',[],word);
-            results.at(-1).reason='Name, author credit, or locally identified product; preserve the complete identity for review';
+            emit(from,to,'ko','unknown',[],word).reason='Name, author credit, or locally identified product; preserve the complete identity for review';
           }
           continue;
         }
         // A named avatar is an identity, even when its syllables form a
         // normal adjective/noun phrase. Keep the unknown-name review.
         const avatarName=/^[ \u00a0]+캐릭(?:터)?[ \u00a0]+유저/u.test(text.slice(to))||/^-[가-힣]+-\[[^\]\n]+\][ \u00a0]+님/u.test(text.slice(to));
-        if(avatarName){emit(from,to,'ko','unknown',[],word);results.at(-1).reason='Explicit character-name context; preserve the whole identity';continue;}
+        if(avatarName){emit(from,to,'ko','unknown',[],word).reason='Explicit character-name context; preserve the whole identity';continue;}
         // Sentence-final -는걸 is a conversational ending. Object clauses
         // with a following predicate still use the dependent noun boundary.
         if(word.endsWith('는걸')&&morphology.predicate(word)&&/^(?:[ \u00a0]*[.!?…~]|[ \u00a0]*$)/u.test(text.slice(to)))continue;
@@ -811,8 +811,7 @@ export function createChecker(data) {
           const base=morphology.predicate(proportionalBase),joined=proportionalBase+'수록'+proportional[1],complete=morphology.predicate(joined);
           const end=to+proportional[0].length;
           if(base?.adnominal&&complete?.root===base.root&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-            emit(from,end,'ko','spacing',[joined]);
-            results.at(-1).reason='Keep the validated proportional ending -(으)ㄹ수록 attached';
+            emit(from,end,'ko','spacing',[joined]).reason='Keep the validated proportional ending -(으)ㄹ수록 attached';
             auxiliaryRepairEnd=end;continue;
           }
         }
@@ -822,8 +821,7 @@ export function createChecker(data) {
         if(volitional&&!personal.has(word)&&!personal.has(volitional[1])&&(volitional[1]!=='습니다'||word.endsWith('겠'))){
           const joined=word+volitional[1],end=to+volitional[0].length;
           if(knownOrthographicPredicate(joined)&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-            emit(from,end,'ko','spacing',[joined]);
-            results.at(-1).reason='Keep the validated prefinal ending -겠- within its predicate';
+            emit(from,end,'ko','spacing',[joined]).reason='Keep the validated prefinal ending -겠- within its predicate';
             auxiliaryRepairEnd=end;continue;
           }
         }
@@ -837,8 +835,7 @@ export function createChecker(data) {
           const honorificNoun=morphology.analyze(honorific[1],personal);
           const independent=honorific[1]==='시인'||(knownOrthographicNoun(honorific[1])||honorificNoun?.kind==='noun')&&(sets.noun.has(word)||sets.adverb.has(word)||['이','그','저','어느'].includes(word));
           if(!independent&&stem?.root===word&&complete?.root===word&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-            emit(from,end,'ko','spacing',[joined]);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Keep the validated honorific inflection attached to its stem; confirm the intended predicate'});
+            Object.assign(emit(from,end,'ko','spacing',[joined]),{ambiguous:true,reason:'Keep the validated honorific inflection attached to its stem; confirm the intended predicate'});
             auxiliaryRepairEnd=end;continue;
           }
         }
@@ -849,8 +846,7 @@ export function createChecker(data) {
           const joined=word+descriptive[1],end=to+descriptive[0].length;
           const complete=morphology.predicate(joined)??recognition?.predicate(joined);
           if(complete?.root===word+'스럽'&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-            emit(from,end,'ko','spacing',[joined]);
-            results.at(-1).reason='Attach -스럽다 within the validated derived adjective';
+            emit(from,end,'ko','spacing',[joined]).reason='Attach -스럽다 within the validated derived adjective';
             auxiliaryRepairEnd=end;continue;
           }
         }
@@ -860,8 +856,7 @@ export function createChecker(data) {
         if(nominalSuffix&&!morphology.predicate(word)?.adnominal&&morphology.isDerivedNominal(word+'적')&&!personal.has('적'+nominalSuffix[1])){
           const tail=nominalSuffix[1],end=to+nominalSuffix[0].length;
           if((/^(?:으로|의|에|도|만)/.test(tail)&&sets.josa.has(tail)||/^(?:인|이|입|였)/.test(tail)&&morphology.predicate(tail)?.root==='이')&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-            emit(from,end,'ko','spacing',[word+'적'+tail]);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Attach the nominal suffix -적 while preserving its validated particle or copula; confirm the intended derived meaning'});
+            Object.assign(emit(from,end,'ko','spacing',[word+'적'+tail]),{ambiguous:true,reason:'Attach the nominal suffix -적 while preserving its validated particle or copula; confirm the intended derived meaning'});
             auxiliaryRepairEnd=end;continue;
           }
         }
@@ -872,8 +867,7 @@ export function createChecker(data) {
           if(preceding&&morphology.analyze(preceding[1]+word,personal)?.base===preceding[1]){
             const start=from-preceding[2].length,hostStart=start-preceding[1].length;
             if(!excluded.some(([a,b])=>hostStart<b&&to>a)&&!results.some(f=>f.from<to&&f.to>start)){
-              emit(start,to,'ko','spacing',[word]);
-              results.at(-1).reason='Attach approximation suffix -쯤 to its recognized nominal host';continue;
+              emit(start,to,'ko','spacing',[word]).reason='Attach approximation suffix -쯤 to its recognized nominal host';continue;
             }
           }
         }
@@ -885,7 +879,7 @@ export function createChecker(data) {
           if(quantity&&(!suffix||sets.josa.has(suffix)||morphology.predicate(suffix)?.root==='이')){
             const start=from-quantity[2].length,hostStart=start-quantity[1].length;
             if(!excluded.some(([a,b])=>hostStart<b&&to>a)&&!results.some(f=>f.from<to&&f.to>start)){
-              emit(start,to,'ko','spacing',[word]);results.at(-1).reason='Attach quantity suffix -짜리 while preserving the numeral and unit';continue;
+              emit(start,to,'ko','spacing',[word]).reason='Attach quantity suffix -짜리 while preserving the numeral and unit';continue;
             }
           }
         }
@@ -901,16 +895,14 @@ export function createChecker(data) {
           const gap=text.slice(0,from).match(/[ \u00a0]+$/);
           const end=gap?from-gap[0].length:-1;
           if(gap&&(end===0&&boundary.afterProtected||quotedEnds.has(end)||excluded.some(([,b])=>b===end))){
-            emit(end,to,'ko','spacing',[word]);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Spacing rule 41: attach the following particle while preserving the quoted or protected span'});continue;
+            Object.assign(emit(end,to,'ko','spacing',[word]),{ambiguous:true,reason:'Spacing rule 41: attach the following particle while preserving the quoted or protected span'});continue;
           }
         }
         const actionBase=communityAction(word,w=>morphology.predicate(w));
         if(actionBase&&(personal.has(word)||personal.has(actionBase)))continue;
         const communityBase=actionBase??communityExpression(text,from,to,personal,sets,w=>morphology.predicate(w));
         if(communityBase){
-          emit(from,from+communityBase.length,'ko','unknown',[],communityBase);
-          Object.assign(results.at(-1),{ambiguous:true,reviewKind:'community',reason:'Possible community abbreviation in context; not a spelling verdict'});continue;
+          Object.assign(emit(from,from+communityBase.length,'ko','unknown',[],communityBase),{ambiguous:true,reviewKind:'community',reason:'Possible community abbreviation in context; not a spelling verdict'});continue;
         }
         // Keep 듯하다 internally whole, but do not collapse a repeated
         // phrase such as 올 듯 말 듯 하다 into a lexical auxiliary.
@@ -925,8 +917,7 @@ export function createChecker(data) {
           if(licensed&&!repeated&&following&&morphology.predicate(following[1])?.root==='하'){
             const end=to+following[0].length,aux=auxiliaryStem+following[1];
             if(morphology.predicate(aux)?.root===auxiliaryStem+'하'&&!excluded.some(([a,b])=>from<b&&end>a)&&!results.some(f=>f.from<end&&f.to>from)){
-              emit(from,end,'ko','spacing',[(inline?inline+' ':'')+aux]);
-              Object.assign(results.at(-1),{ambiguous:true,reason:`Keep the auxiliary ${auxiliaryStem}하다 together after an adnominal predicate; preserve repeated phrases`});
+              Object.assign(emit(from,end,'ko','spacing',[(inline?inline+' ':'')+aux]),{ambiguous:true,reason:`Keep the auxiliary ${auxiliaryStem}하다 together after an adnominal predicate; preserve repeated phrases`});
               auxiliaryRepairEnd=end;continue;
             }
           }
@@ -939,8 +930,7 @@ export function createChecker(data) {
           if(analysis?.adnominal&&analysis.root!=='이'&&!sets.noun.has(main)&&!recognizedNouns.has(main)&&(main.charCodeAt(main.length-1)-0xac00)%28===8&&following&&morphology.predicate(following[1])?.root==='하'){
             const end=to+following[0].length,aux='만'+following[1];
             if(morphology.predicate(aux)?.root==='만하'&&!personal.has(text.slice(from,end))&&!excluded.some(([a,b])=>from<b&&end>a)){
-              emit(from,end,'ko','spacing',[main+' '+aux]);
-              results.at(-1).reason='Keep the auxiliary 만하다 together after an adnominal predicate';
+              emit(from,end,'ko','spacing',[main+' '+aux]).reason='Keep the auxiliary 만하다 together after an adnominal predicate';
               auxiliaryRepairEnd=end;continue;
             }
           }
@@ -954,9 +944,8 @@ export function createChecker(data) {
             const prior=results.find(f=>f.type==='spelling'&&f.from===start&&f.to===start+preceding[1].length&&f.suggestions.length===1&&!f.suggestions[0].includes(' '));
             const host=prior?.suggestions[0]??preceding[1],joined=host+word;
             if(host.length>=2&&!personal.has(host)&&(!knownOrthographicNoun(host)||sets.verb.has(host+'지'))&&morphology.predicate(host)&&morphology.predicate(joined)?.root===host+'지'&&!excluded.some(([a,b])=>start<b&&to>a)&&!results.some(f=>f!==prior&&f.from<to&&f.to>start)){
-              if(prior)results.splice(results.indexOf(prior),1);
-              emit(start,to,'ko',prior?'spelling':'spacing',[joined]);
-              Object.assign(results.at(-1),{ambiguous:true,reason:'Keep the validated -어지다 construction joined, including contracted forms'});continue;
+              if(prior)withdraw(prior);
+              Object.assign(emit(start,to,'ko',prior?'spelling':'spacing',[joined]),{ambiguous:true,reason:'Keep the validated -어지다 construction joined, including contracted forms'});continue;
             }
           }
         }
@@ -974,8 +963,7 @@ export function createChecker(data) {
             // have independently attested lexical readings.
             const object=/(?:^|[^가-힣])[가-힣]+[을를][ \u00a0]+(?:(?:정말|아주|매우|너무|무척|참)[ \u00a0]+)*$/.test(prefix);
             if(!/[가-힣A-Za-z0-9]$/.test(prefix)&&(host!=='좋아'||object)&&!excluded.some(([a,b])=>start<b&&to>a)&&!results.some(f=>f.from<to&&f.to>start)&&morphology.predicate(joined)?.root===host+'하'){
-              emit(start,to,'ko','spacing',[joined]);
-              Object.assign(results.at(-1),{ambiguous:true,reason:'Keep the validated psychological verb together; preserve phrasal adjective constructions'});continue;
+              Object.assign(emit(start,to,'ko','spacing',[joined]),{ambiguous:true,reason:'Keep the validated psychological verb together; preserve phrasal adjective constructions'});continue;
             }
           }
         }
@@ -1003,9 +991,8 @@ export function createChecker(data) {
             const modified=before&&!(adjectiveHost&&!knownOrthographicNoun(preceding[1]))&&(before==='및'||before==='또는'||beforePredicate?.adnominal||modifier?.kind==='noun'&&modifier.base===before&&!sets.adverb.has(before)&&!objectClause&&!quotedParticle&&!attachedParticle);
             const stemNotice=adjectiveHost&&results.find(f=>f.type==='unknown'&&f.from===start&&f.to===start+preceding[1].length);
             if(!independentHost&&!modified&&!personal.has(text.slice(start,to))&&!excluded.some(([a,b])=>start<b&&to>a)&&!results.some(f=>f!==stemNotice&&f.from<to&&f.to>start)&&morphology.predicate(joined)?.root===preceding[1]+derivationalTail){
-              if(stemNotice)results.splice(results.indexOf(stemNotice),1);
-              emit(start,to,'ko','spacing',[joined+(derivationalAux?' '+derivationalAux:'')]);
-              Object.assign(results.at(-1),{ambiguous:true,reason:'Noun plus validated derivational predicate; keep separate after an independently modified or coordinated noun phrase'});continue;
+              if(stemNotice)withdraw(stemNotice);
+              Object.assign(emit(start,to,'ko','spacing',[joined+(derivationalAux?' '+derivationalAux:'')]),{ambiguous:true,reason:'Noun plus validated derivational predicate; keep separate after an independently modified or coordinated noun phrase'});continue;
             }
           }
         }
@@ -1016,7 +1003,7 @@ export function createChecker(data) {
           if(preceding&&morphology.predicate(preceding[1])?.adnominal&&(word==='밖에'?nextPredicate?.root==='없':['있','없'].includes(nextPredicate?.root))){
             const start=from-preceding[2].length-1;
             if(!excluded.some(([a,b])=>start<b&&to>a)&&!results.some(f=>f.from<to&&f.to>start)){
-              emit(start,to,'ko','spacing',['수'+word]);results.at(-1).reason='Spacing rule 41: attach the particle after dependent noun 수 before an existential predicate';continue;
+              emit(start,to,'ko','spacing',['수'+word]).reason='Spacing rule 41: attach the particle after dependent noun 수 before an existential predicate';continue;
             }
           }
         }
@@ -1041,7 +1028,7 @@ export function createChecker(data) {
             if(!excluded.some(([a,b])=>nameStart<b&&to>a)){
               // Keep the unknown-name notice separate from its following gap.
               // Skipping or registering the name must not consume this repair.
-              emit(start,to,'ko','spacing',[word]);results.at(-1).reason='Spacing rule 41: attach the copula while reviewing the unrecognized nominal separately';continue;
+              emit(start,to,'ko','spacing',[word]).reason='Spacing rule 41: attach the copula while reviewing the unrecognized nominal separately';continue;
             }
           }
         }
@@ -1058,9 +1045,9 @@ export function createChecker(data) {
             if(!excluded.some(([a,b])=>nameStart<b&&to>a)){
               // Edit only the gap and particle: a separate unknown-name
               // notice remains non-overlapping and independently skippable.
-              emit(start,to,'ko','spacing',[word]);
-              results.at(-1).reason='Spacing rule 41: attach particle or copula to preceding Latin-script, numeric, or jamo expression';
-              if(standaloneJamo)results.at(-1).ambiguous=true;
+              const item=emit(start,to,'ko','spacing',[word]);
+              item.reason='Spacing rule 41: attach particle or copula to preceding Latin-script, numeric, or jamo expression';
+              if(standaloneJamo)item.ambiguous=true;
               continue;
             }
           }
@@ -1097,17 +1084,16 @@ export function createChecker(data) {
               elapsedTime=elapsedUnit||wholeDuration;
             }
             if(!adnominal&&!elapsedTime&&!excluded.some(([a,b])=>start<b&&to>a)&&nominalHost&&!results.some(f=>f!==prior&&f.from<to&&f.to>start)){
-              if(prior)results.splice(results.indexOf(prior),1);
+              if(prior)withdraw(prior);
               const repair=orthography(host+word,sets,personal,knownOrthographicPredicate,knownOrthographicNoun);
               const candidates=repair?repair.suggestions.map(s=>phrase.slice(0,-host.length)+s):[phrase+word];
-              emit(start,to,'ko',repair||prior?.type==='spelling'?'spelling':'spacing',candidates);
-              Object.assign(results.at(-1),{ambiguous:comparative||!!quotationHost||!!repair?.ambiguous||!!prior?.ambiguous,reason:comparative?'Context review: attach comparative 보다 after its nominal host before an adjective; confirm the comparison':repair?repair.reason+'; also attach the particle to its nominal host':prior?.type==='spelling'?prior.reason+'; also attach the particle to the repaired nominal':'Spacing rule 41: attach particle to its nominal or inflected host after preserving the boundary'});continue;
+              Object.assign(emit(start,to,'ko',repair||prior?.type==='spelling'?'spelling':'spacing',candidates),{ambiguous:comparative||!!quotationHost||!!repair?.ambiguous||!!prior?.ambiguous,reason:comparative?'Context review: attach comparative 보다 after its nominal host before an adjective; confirm the comparison':repair?repair.reason+'; also attach the particle to its nominal host':prior?.type==='spelling'?prior.reason+'; also attach the particle to the repaired nominal':'Spacing rule 41: attach particle to its nominal or inflected host after preserving the boundary'});continue;
             }
           }
         }
         const priorAdnominal=(word==='거구요'||word.startsWith('꺼'))&&morphology.predicate(text.slice(0,from).match(/([가-힣]+)[ \u00a0]+$/)?.[1]??'')?.adnominal;
         const rule=contextSuggestion(text,from,to,personal,w=>Boolean(morphology.predicate(w)))??candidateBoundary(word,personal,text,from,to)??orthography(word,sets,personal,knownOrthographicPredicate,knownOrthographicNoun,Boolean(priorAdnominal),knownOrthographicPredicate(text.slice(to).match(/^[ \t\u00a0]+([가-힣]+)/)?.[1]??''));
-        if(rule){emit(from,to,'ko',rule.type??'spelling',rule.suggestions,word);Object.assign(results.at(-1),rule);continue;}
+        if(rule){Object.assign(emit(from,to,'ko',rule.type??'spelling',rule.suggestions,word),rule);continue;}
         // Price modifiers remain separate from a following noun. Protect
         // lexical wholes such as 무료입장 before repairing the noun itself.
         const priceModifier=word.match(/^(무료|유료)(.+)$/);
@@ -1115,8 +1101,7 @@ export function createChecker(data) {
           const right=priceModifier[2],repair=lexicalNounRepair(right,sets,personal,knownOrthographicPredicate);
           const nominal=repair&&!repair.suggestions.some(s=>s.includes(' '))||recognizedNoun(right)||morphology.analyze(right,personal)?.kind==='noun';
           if(nominal){
-            emit(from,to,'ko',repair?'spelling':'spacing',(repair?.suggestions??[right]).map(s=>priceModifier[1]+' '+s));
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Separate the price modifier and validated nominal, including a bounded lexical repair when needed'});continue;
+            Object.assign(emit(from,to,'ko',repair?'spelling':'spacing',(repair?.suggestions??[right]).map(s=>priceModifier[1]+' '+s)),{ambiguous:true,reason:'Separate the price modifier and validated nominal, including a bounded lexical repair when needed'});continue;
           }
         }
         // Bounded typo candidate, not a claim about arbitrary noun compounds.
@@ -1128,8 +1113,7 @@ export function createChecker(data) {
           if(host.length>=2&&known(host))hosts.push(host);
           else for(let i=2;i<=host.length-2;i++)if(known(host.slice(0,i))&&known(host.slice(i)))hosts.push(host.slice(0,i)+' '+host.slice(i));
           if(hosts.length===1){
-            emit(from,to,'ko','spelling',[hosts[0]+'에는'],word);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Particle typo candidate 에넌/에는 with a known noun boundary; confirm intended phrase'});
+            Object.assign(emit(from,to,'ko','spelling',[hosts[0]+'에는'],word),{ambiguous:true,reason:'Particle typo candidate 에넌/에는 with a known noun boundary; confirm intended phrase'});
             continue;
           }
         }
@@ -1141,8 +1125,7 @@ export function createChecker(data) {
         }
         const financial=word.match(/^(미국|한국|일본|중국|영국)(금리)(인상|인하)(.*)$/);
         if(financial&&!personal.has(word)&&(!financial[4]||sets.josa.has(financial[4]))){
-          emit(from,to,'ko','spacing',[financial[1]+' '+financial[2]+' '+financial[3]+financial[4]]);
-          Object.assign(results.at(-1),{ambiguous:true,reason:'Separate country, interest rate and rate change; preserve the final particle'});continue;
+          Object.assign(emit(from,to,'ko','spacing',[financial[1]+' '+financial[2]+' '+financial[3]+financial[4]]),{ambiguous:true,reason:'Separate country, interest rate and rate change; preserve the final particle'});continue;
         }
         // Review an unknown name separately from dependent noun 측. Registering
         // the name must not consume the missing boundary after it. Known whole
@@ -1154,8 +1137,7 @@ export function createChecker(data) {
           const host=side[1],withoutPersonal=new Set();
           if(!morphology.analyze(host,withoutPersonal)&&!recognizedNoun(host)&&!recognizeWhole?.(host,withoutPersonal)){
             if(!personal.has(host))emit(from,from+host.length,'ko','unknown',[],host);
-            emit(from+host.length,to,'ko','spacing',[' '+word.slice(host.length)],word);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Separate dependent noun 측 from the preceding nominal; confirm that this is not an intentional whole name'});
+            Object.assign(emit(from+host.length,to,'ko','spacing',[' '+word.slice(host.length)],word),{ambiguous:true,reason:'Separate dependent noun 측 from the preceding nominal; confirm that this is not an intentional whole name'});
             continue;
           }
         }
@@ -1182,8 +1164,7 @@ export function createChecker(data) {
           if(nominalTail){
             const split=from+name.length;
             if(!personal.has(name))emit(from,split,'ko','unknown',[],name);
-            emit(split,to,'ko','spacing',[' '+word.slice(name.length)]);
-            Object.assign(results.at(-1),{ambiguous:true,reason:'Separate the dependent honorific 님 when the preceding expression is a name; review or register the name independently'});
+            Object.assign(emit(split,to,'ko','spacing',[' '+word.slice(name.length)]),{ambiguous:true,reason:'Separate the dependent honorific 님 when the preceding expression is a name; review or register the name independently'});
             continue;
           }
         }
@@ -1192,21 +1173,19 @@ export function createChecker(data) {
         // their name. Review it whole instead of splitting dictionary parts.
         if(/^[ \u00a0]+(?:선생님|교수님|작가님|감독님)(?=$|[\s,.!?]|[은는이가의께])/u.test(text.slice(to))&&
           !morphology.analyze(word,personal)&&!recognizedNoun(word)&&!recognizeWhole?.(word,personal)){
-          emit(from,to,'ko','unknown',[],word);
-          Object.assign(results.at(-1),{ambiguous:true,reason:'Possible name before a personal title; retain its complete spelling for review'});continue;
+          Object.assign(emit(from,to,'ko','unknown',[],word),{ambiguous:true,reason:'Possible name before a personal title; retain its complete spelling for review'});continue;
         }
         // A recalled handle before "뭔가로 활동" is an identity, even if its
         // syllables also form an ordinary adjective and noun.
         if(word.endsWith('인가')&&/^[ \u00a0]+뭔가로[ \u00a0]+활동/u.test(text.slice(to))&&
           !morphology.analyze(word,personal)&&!recognizedNoun(word)&&!recognizeWhole?.(word,personal)){
-          emit(from,to,'ko','unknown',[],word);
-          Object.assign(results.at(-1),{ambiguous:true,reason:'Possible recalled handle in an activity-name context; preserve its spelling for review'});continue;
+          Object.assign(emit(from,to,'ko','unknown',[],word),{ambiguous:true,reason:'Possible recalled handle in an activity-name context; preserve its spelling for review'});continue;
         }
         if(!spacingResults.has(word))spacingResults.set(word,morphology.spacing(word,personal));
         const spaced=spacingResults.get(word);
         if(spaced?.unknowns?.length&&!morphology.analyze(word,personal)&&!recognizedNoun(word)){
           const composed=koreanSuggestions(word).filter(candidate=>candidate.includes(' '));
-          if(composed.length){emit(from,to,'ko','spelling',composed,word);results.at(-1).ambiguous=true;continue;}
+          if(composed.length){emit(from,to,'ko','spelling',composed,word).ambiguous=true;continue;}
         }
         const unknown=morphology.unknownNoun(word);
         if(spaced&&spaced.text.replaceAll(' ','')===word){
@@ -1215,11 +1194,9 @@ export function createChecker(data) {
           const repaired=repairs.some(r=>r?.suggestions.length===1)&&repairs.every(r=>!r||r.suggestions.length===1);
           const candidate=repaired?spaced.text.split(' ').map((part,i)=>repairs[i]?.suggestions[0]??part).join(' '):spaced.text;
           if(word.startsWith('예판')&&!personal.has('예판')){
-            emit(from,from+2,'ko','unknown',[],'예판');
-            Object.assign(results.at(-1),{ambiguous:true,reviewKind:'community',reason:'Possible preorder abbreviation; review or register the base expression'});
+            Object.assign(emit(from,from+2,'ko','unknown',[],'예판'),{ambiguous:true,reviewKind:'community',reason:'Possible preorder abbreviation; review or register the base expression'});
           }
-          emit(from,to,'ko',repaired?'spelling':'spacing',[candidate]);
-          Object.assign(results.at(-1),{ambiguous:spaced.ambiguous||repairs.some(r=>r?.ambiguous),reason:`Spacing rule ${spaced.rule}${repaired?'; combine validated lexical repairs at the identified boundaries':''}; review interpretation`});continue;
+          Object.assign(emit(from,to,'ko',repaired?'spelling':'spacing',[candidate]),{ambiguous:spaced.ambiguous||repairs.some(r=>r?.ambiguous),reason:`Spacing rule ${spaced.rule}${repaired?'; combine validated lexical repairs at the identified boundaries':''}; review interpretation`});continue;
         }
         if(morphology.analyze(word,personal)||recognizedNoun(word)||recognizeWhole?.(word,personal))continue;
         // Keep the identified noun/particle boundary in lexical repairs.
@@ -1233,10 +1210,9 @@ export function createChecker(data) {
           return sets.noun.has(host)||recognizedNouns.has(host)||morphology.analyze(host,personal)?.nominal;
         });
         if(candidates.length){
-          emit(from,to,'ko','spelling',candidates,unknown?.base??word);
           // Inflection repairs remain reviewable: a valid replacement alone
           // cannot establish the author's intended expression.
-          Object.assign(results.at(-1),{ambiguous:true,reason:'Validated inflection candidate; confirm intended word or register the original'});
+          Object.assign(emit(from,to,'ko','spelling',candidates,unknown?.base??word),{ambiguous:true,reason:'Validated inflection candidate; confirm intended word or register the original'});
           continue;
         }
         if(unknown?.unknown){emit(from,from+unknown.base.length,'ko','unknown',[],unknown.base);continue;}

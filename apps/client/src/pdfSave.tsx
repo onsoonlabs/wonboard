@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { DocumentPreview } from "@wonboard/renderer";
 import { validateDocument, type Draft } from "@wonboard/document";
-import { PDFDict, PDFDocument, PDFName, PDFOperator, PDFOperatorNames, PDFString, TextRenderingMode, clip, endPath, rectangle,
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, TextRenderingMode, clip, endPath, rectangle,
   degrees, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, setLineWidth, setStrokingRgbColor, type PDFPage } from "pdf-lib";
 import { imageNames, orderedMarker, photoBytes, saveName, type SavedFile } from "./pcSave";
 import { pdfFonts, type PdfFont } from "./pdfFonts";
@@ -24,6 +24,7 @@ function color(value: string) {
 }
 
 /** 누른 순간의 사본만 그린다. 준비 중 글을 바꿔도 내용·사진 URL은 이 내보내기가 소유한다. */
+const hex = (value: string) => Array.from(new TextEncoder().encode(value), byte => byte.toString(16).padStart(2, "0")).join("");
 export async function pdfFile(draft: Draft): Promise<SavedFile> {
   const value = draft.document;
   validateDocument(value);
@@ -234,9 +235,10 @@ export async function pdfFile(draft: Draft): Promise<SavedFile> {
       }
       for (const [name, offset] of [["underline", -size * 0.12], ["line-through", size * 0.3]] as const)
         if (text.decoration.includes(name)) page.pdf.drawLine({ start: { x, y: y + offset }, end: { x: x + text.width * pt, y: y + offset }, thickness: size / 20, color: ink });
+      // 괄호 문자열로 적으면 짝이 맞지 않는 괄호 하나가 PDF 전체를 깨뜨린다.
       if (text.href && /^https?:|^mailto:/i.test(text.href)) {
         const annotation = pdf.context.obj({ Type: "Annot", Subtype: "Link", Rect: [x, y - size * 0.2, x + text.width * pt, y + size],
-          Border: [0, 0, 0], A: { Type: "Action", S: "URI", URI: PDFString.of(text.href) } });
+          Border: [0, 0, 0], A: { Type: "Action", S: "URI", URI: PDFHexString.of(hex(text.href)) } });
         page.pdf.node.addAnnot(pdf.context.register(annotation));
       }
     }

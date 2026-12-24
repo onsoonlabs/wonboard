@@ -51,10 +51,12 @@ export function replaceSpelling(tr: Transaction, from: number, to: number, origi
       edits.push({ from: start, to: from + offsets[++i], text: "" });
     } else edits.push({ from: start, to: start, text: after[j++] });
   }
+  // Letters added at either end belong to the corrected word, not to the code or link beside it.
+  const first = tr.doc.nodeAt(from)?.marks, last = tr.doc.nodeAt(to - 1)?.marks;
   // Backwards edits keep the original positions valid, including repeated insertions.
   for (const edit of edits.reverse()) {
     const marks = edit.from < edit.to ? tr.doc.nodeAt(edit.from)?.marks
-      : tr.doc.resolve(edit.from).marks();
+      : edit.from === from ? first : edit.from === to ? last : tr.doc.resolve(edit.from).marks();
     if (edit.text) tr.replaceWith(edit.from, edit.to, tr.doc.type.schema.text(edit.text, marks));
     else tr.delete(edit.from, edit.to);
   }

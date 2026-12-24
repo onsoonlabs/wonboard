@@ -30,7 +30,7 @@ it("한도에 꽉 찬 글의 다음 판을 브라우저에 덮어쓰지 않는�
     await expect(saveDraft(db, { document: full, blobs: {} }, 9)).rejects.toMatchObject({ code: "archiveLimit" });
     expect((await loadDraft(db, full.documentId)).document.revision).toBe(9);
   } finally { db.close(); }
-}}, 60_000);
+}, 60_000);
 
 it("한도에 꽉 찬 글의 다음 판을 데스크톱에 덮어쓰지 않는다", () => {
   const directory = mkdtempSync(join(tmpdir(), "wonboard-size-")), store = openDesktopStore(directory);
@@ -41,7 +41,7 @@ it("한도에 꽉 찬 글의 다음 판을 데스크톱에 덮어쓰지 않는�
     expect(() => store.save({ document: full, blobs: {} }, 9)).toThrow("archiveLimit");
     expect(store.load(full.documentId).document.revision).toBe(9);
   } finally { rows.close(); store.close(); }
-}}, 60_000);
+}, 60_000);
 
 it("한도에 꽉 찬 글의 다음 판을 Sites에 덮어쓰지 않는다", async () => {
   const runtime = createSitesTestRuntime(), origin = "https://personal.wonboard.test";

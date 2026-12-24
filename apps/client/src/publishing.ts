@@ -55,9 +55,11 @@ async function prepareTableImages(draft: Draft) {
   }
   return { tables, images };
 }
-export async function publishImages(draft: Draft, tablesAsImages = false): Promise<{ urls: Record<string, string>; tableImages: Map<typeof draft.document.content, TableImage> }> {
+/** `canPublish`는 준비가 끝난 뒤 공개 요청 바로 앞에서 다시 묻는다. */
+export async function publishImages(draft: Draft, tablesAsImages: boolean, canPublish: () => boolean): Promise<{ urls: Record<string, string>; tableImages: Map<typeof draft.document.content, TableImage> }> {
   const snapshot = withoutUnusedMedia(draft), variants = await prepareImageVariants(snapshot);
   const prepared = tablesAsImages ? await prepareTableImages(snapshot) : null;
+  if (!canPublish()) throw new Error("storageFailed");
   const result = await (await sitesRequest(`/api/documents/${snapshot.document.documentId}/publish`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ revision: snapshot.document.revision, variants, ...(prepared ? { tables: prepared.tables } : {}) }),

@@ -62,7 +62,7 @@ export function PublicationPanel({ locale, documentId, save, snapshot, canPublis
     // Load before making photos public: an older tab can reference a chunk that
     // disappeared in a newer deployment. It must fail before any public write.
     const { exportHtml } = await import("./htmlExport").catch(() => { throw new Error("siteUpdated"); });
-    const published = await publishImages(draft, tablesAsImages);
+    const published = await publishImages(draft, tablesAsImages, canPublish);
     const urls = { ...published.urls, ...fileUrls };
     setHtml(exportHtml(draft.document, urls, published.tableImages));
     draftText.current = plainText(draft.document.content);

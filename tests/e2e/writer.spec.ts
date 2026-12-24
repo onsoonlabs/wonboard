@@ -223,7 +223,7 @@ test("editing next to a long library reuses one date format per language", async
     const db = await openStorage();
     for (const document of documents) await saveDraft(db, { document, blobs: {} }, 0);
     db.close();
-  }, Array.from({ length: 300 }, (_, i) => ({ ...template, documentId: `long-${i}`, title: `Post ${i}`, updatedAt: new Date(Date.UTC(2026, 10, 1, 0, i)).toISOString() })));
+  }, Array.from({ length: 300 }, (_, i) => ({ ...template, documentId: `long-${i}`, title: `Post ${i}`, updatedAt: new Date(Date.UTC(2026, 10, 15, 0, i)).toISOString() })));
   await page.reload();
   const rows = page.locator('.document-list[aria-label="My writing"] > button');
   await expect(rows).toHaveCount(300);

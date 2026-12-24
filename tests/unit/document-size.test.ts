@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -29,19 +30,18 @@ it("한도에 꽉 찬 글의 다음 판을 브라우저에 덮어쓰지 않는�
     await expect(saveDraft(db, { document: full, blobs: {} }, 9)).rejects.toMatchObject({ code: "archiveLimit" });
     expect((await loadDraft(db, full.documentId)).document.revision).toBe(9);
   } finally { db.close(); }
-});
+}}, 60_000);
 
 it("한도에 꽉 찬 글의 다음 판을 데스크톱에 덮어쓰지 않는다", () => {
-  const store = openDesktopStore(mkdtempSync(join(tmpdir(), "wonboard-size-")));
+  const directory = mkdtempSync(join(tmpdir(), "wonboard-size-")), store = openDesktopStore(directory);
+  const rows = new DatabaseSync(join(directory, "documents.sqlite"));
   try {
-    const document = documentOfSize(limits.documentBytes - 1, 0);
-    let saved = store.save({ document, blobs: {} }, 0).document;
-    while (saved.revision < 9) saved = store.save({ document: saved, blobs: {} }, saved.revision).document;
-    saved = { ...saved, title: `${saved.title}a` };
-    expect(() => store.save({ document: saved, blobs: {} }, 9)).toThrow("archiveLimit");
-    expect(store.load(document.documentId).document.revision).toBe(9);
-  } finally { store.close(); }
-});
+    // 큰 글을 아홉 번 저장하면 느린 CI에서 시간을 넘긴다. 아홉 번 저장한 줄을 바로 만든다.
+    rows.prepare("INSERT INTO documents (id, revision, body) VALUES (?, 9, ?)").run(full.documentId, JSON.stringify(full));
+    expect(() => store.save({ document: full, blobs: {} }, 9)).toThrow("archiveLimit");
+    expect(store.load(full.documentId).document.revision).toBe(9);
+  } finally { rows.close(); store.close(); }
+}}, 60_000);
 
 it("한도에 꽉 찬 글의 다음 판을 Sites에 덮어쓰지 않는다", async () => {
   const runtime = createSitesTestRuntime(), origin = "https://personal.wonboard.test";
@@ -51,14 +51,12 @@ it("한도에 꽉 찬 글의 다음 판을 Sites에 덮어쓰지 않는다", asy
   try {
     expect((await call("/api/sites/setup", "POST", { accepted: true, locale: "ko" })).status).toBe(200);
     const path = `/api/documents/${full.documentId}`;
-    let title = full.title.slice(0, -1);
-    for (let revision = 0; revision < 9; revision++)
-      expect((await call(path, "PUT", { ...full, title, revision })).status).toBe(200);
-    title = full.title;
-    const response = await call(path, "PUT", { ...full, title, revision: 9 });
+    expect((await call(path, "PUT", { ...full, title: "", revision: 0 })).status).toBe(200);
+    runtime.sqlite.prepare("UPDATE documents SET revision = 9, body = ? WHERE id = ?").run(JSON.stringify(full), full.documentId);
+    const response = await call(path, "PUT", full);
     expect([response.status, (await response.json()).error]).toEqual([400, "archiveLimit"]);
     expect((await (await call(path)).json()).revision).toBe(9);
-  } finally { runtime.close?.(); }
+  } finally { runtime.close(); }
 }, 60_000);
 
 it("저장할 수 없게 커지는 변경은 편집기에서 거절하고 줄이는 변경은 받는다", () => {

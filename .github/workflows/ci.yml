@@ -31,11 +31,14 @@ jobs:
       - run: pnpm build:sites
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:sites --project=chromium
+      - run: pnpm test:site --project=chromium  # 소개 페이지의 설치 마법사
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: sites-test-results
-          path: test-results/sites
+          path: |
+            test-results/sites
+            test-results/site
           if-no-files-found: ignore
           retention-days: 7
 

@@ -91,48 +91,92 @@ export function orderedMarker(type: unknown, value: number) {
 
 export const videoLabel = (attrs: Record<string, unknown>) => `${attrs.provider === "youtube" ? "YouTube" : "Vimeo"} · ${attrs.videoId}`;
 
-type Photo = { id: string };
-function documentLines(document: WriterDocument, photo: (id: string) => Photo | string) {
-  const lines = (node: ContentNode): (string | Photo)[] => {
+function documentLines(content: ContentNode, inline: typeof inlineText, photo?: (id: string) => string | undefined) {
+  const lines = (node: ContentNode): string[] => {
     const attrs = node.attrs ?? {}, children = node.content ?? [];
-    if (node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock") return inlineText(node).split("\n");
+    if (node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock") return inline(node).split("\n");
     if (node.type === "horizontalRule") return ["---"];
     if (node.type === "media") {
-      const id = String(attrs.mediaId);
-      return [...(Object.hasOwn(document.media, id) ? [photo(id)] : []), ...(attrs.caption ? [String(attrs.caption)] : [])];
+      const label = photo?.(String(attrs.mediaId));
+      return [...(label === undefined ? [] : [label]), ...(attrs.caption ? [String(attrs.caption)] : [])];
     }
     if (node.type === "video") return isVideo(attrs) ? [videoSourceUrl(attrs)] : [];
     if (node.type === "bulletList" || node.type === "orderedList")
       return children.flatMap((item, index) => {
         const marker = node.type === "bulletList" ? "- " : orderedMarker(attrs.type, Number(attrs.start ?? 1) + index);
-        return (item.content ?? []).flatMap(lines).map((line, row) => typeof line !== "string" ? line : (row ? " ".repeat(marker.length) : marker) + line);
+        return (item.content ?? []).flatMap(lines).map((line, row) => (row || item.attrs?.continued ? " ".repeat(marker.length) : marker) + line);
       });
     if (node.type === "table")
-      return children.map(row => (row.content ?? []).map(cell => (cell.content ?? []).map(inlineText).join(" ").replace(/[\t\n]/g, " ")).join("\t"));
+      return children.map(row => (row.content ?? []).map(cell => (cell.content ?? []).map(inline).join(" ").replace(/[\t\n]/g, " ")).join("\t"));
     return children.flatMap(lines);
   };
-  return [...(document.title ? [document.title, ""] : []), ...lines(document.content)];
+  return lines(content);
 }
 
 /** 서식 없는 글. 사진 자리에는 파일 이름을 담은 표시만 남긴다. */
 export function toPlainText(document: WriterDocument, photo: (name: string) => string): string {
   const names = imageNames(document);
-  return documentLines(document, id => photo(names.get(id)!)).join("\n") + "\n";
+  const lines = documentLines(document.content, inlineText, id => names.has(id) ? photo(names.get(id)!) : undefined);
+  return [...(document.title ? [document.title, ""] : []), ...lines].join("\n") + "\n";
+}
+
+function boardInline(node: ContentNode) {
+  return runs(node.content ?? [], linkOf).map(([link, run]) => {
+    const label = run.map(inlineText).join(""), href = link.split("\n")[0];
+    return href && href !== label ? `${label} (${href})` : label;
+  }).join("");
+}
+
+/** 사진을 한 층씩 밖으로 꺼내고 양쪽 글은 같은 블록으로 감싼다. */
+function boardParts(node: ContentNode): ContentNode[] {
+  if (node.type === "fileRef") return [{ type: "text", text: String(node.attrs?.label) }];
+  if (node.type === "media" && node.attrs?.caption)
+    return [node, { type: "paragraph", content: [{ type: "text", text: String(node.attrs.caption) }] }];
+  if (!node.content?.length) return [node];
+  const parts: ContentNode[] = [];
+  let content: ContentNode[] = [], first = 0;
+  function flush() {
+    if (!content.length) return;
+    const part = { ...node, content };
+    if (node.type === "orderedList") part.attrs = { ...node.attrs, start: Number(node.attrs?.start ?? 1) + first };
+    // 한 항목이 사진으로 갈리면 들여쓰기와 번호 자리는 남기고 기호만 숨긴다.
+    if (node.type === "listItem" && parts.length) part.attrs = { continued: true };
+    parts.push(part);
+    content = [];
+  }
+  for (const [index, child] of node.content.entries()) {
+    for (const part of boardParts(child)) {
+      if (part.type === "media") { flush(); parts.push(part); }
+      else {
+        if (!content.length) first = index;
+        content.push(part);
+      }
+    }
+  }
+  flush();
+  return parts;
+}
+
+type BoardStep = { type: "title"; text: string } | { type: "photo"; id: string }
+  | { type: "text"; text: string; content: ContentNode };
+
+// 사진만 든 목록 항목에도 빈 문단이 있다. 번호나 기호만으로 글 덩이를 만들지 않는다.
+function hasBoardContent(node: ContentNode): boolean {
+  return node.type === "horizontalRule" || node.type === "video" || !!node.text?.trim() || !!node.content?.some(hasBoardContent);
 }
 
 export function boardSteps(document: WriterDocument) {
-  const steps: (string | Photo)[] = [];
-  let text: string[] = [];
-  function flush() {
-    const part = text.join("\n");
-    if (part.trim()) steps.push(part);
-    text = [];
+  const steps: BoardStep[] = [];
+  if (document.title.trim()) steps.push({ type: "title", text: document.title });
+  for (const content of boardParts(document.content)) {
+    if (content.type === "media") {
+      const id = String(content.attrs?.mediaId);
+      if (Object.hasOwn(document.media, id)) steps.push({ type: "photo", id });
+    } else if (hasBoardContent(content)) {
+      const text = documentLines(content, boardInline).join("\n");
+      steps.push({ type: "text", text, content });
+    }
   }
-  for (const line of documentLines(document, id => ({ id }))) {
-    if (typeof line === "string") text.push(line);
-    else { flush(); steps.push(line); }
-  }
-  flush();
   return steps;
 }
 

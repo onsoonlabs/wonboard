@@ -124,7 +124,9 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
     catch { if (!signal.aborted) { request.current++; setBusy(false); setError(message); } }
     finally { savingRef.current = false; if (!signal.aborted) setSaving(false); }
   };
+  // 이 창을 품은 선택 영역 설정 패널은 바깥을 누르면 닫힌다. 창 안 누름이 거기까지 가면 창도 함께 사라진다.
   return <dialog ref={dialog} className="spelling-dialog" aria-label={ko ? "맞춤법 검사" : "Check spelling"} onCancel={close}
+    onPointerDown={event => event.stopPropagation()}
     onKeyDown={event => {
       if (event.key !== "Enter") return;
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.preventDefault(); return; }

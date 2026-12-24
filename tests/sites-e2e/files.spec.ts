@@ -51,6 +51,33 @@ for (const offsetDays of [-31, 31]) test(`file trash follows server time and tic
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
+for (const offsetDays of [-31, 31]) test(`shared addresses show as expired once the server stops serving them with device skew ${offsetDays}`, async ({ page, request }) => {
+  const expiresAt = new Date(Date.now() + 3600000).toISOString();
+  expect((await request.put("/api/files/shared-file?name=shared.txt", { headers: { ...owner, "Content-Type": "text/plain" }, data: "shared" })).status()).toBe(201);
+  const draft = newDraft("en"); draft.document.title = "Shared writing";
+  expect((await request.put(`/api/documents/${draft.document.documentId}`, { headers: owner, data: draft.document })).status()).toBe(200);
+  const file = await (await request.post("/api/files/shared-file/share", { headers: owner, data: { revision: 1, operationId: "file", expiresAt } })).json();
+  const writing = await (await request.post("/api/snapshots", { headers: owner, data: { documentId: draft.document.documentId, documentRevision: 1, variants: {}, expiresAt, operationId: "writing" } })).json();
+  await page.clock.install({ time: new Date(Date.now() + offsetDays * 86400000) });
+  await page.goto("/");
+  await page.locator(".writing-library").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  await panel.getByRole("button", { name: "Distributed copies", exact: true }).click();
+  const active = panel.getByText("Link active", { exact: true }), inactive = panel.getByText("Revoked or expired", { exact: true });
+  await expect(active).toHaveCount(2);
+  let requests = 0;
+  page.on("request", sent => { if (/\/api\/(files|file-shares|snapshots)$/.test(sent.url())) requests++; });
+  expect((await request.post(`/__sites-test/advance-clock/${2 * 3600000}`)).status()).toBe(204);
+  await page.clock.fastForward(2 * 3600000);
+  await expect(inactive).toHaveCount(2);
+  expect(requests).toBe(0);
+  for (const url of [file.url, writing.url]) expect((await request.get(url, { headers: {} })).status()).toBe(404);
+
+  // 기간 없이 연장하면 다시 열린다.
+  await panel.getByRole("button", { name: "Change expiry", exact: true }).first().click();
+  await expect(active).toHaveCount(1);
+  await expect(inactive).toHaveCount(1);
+});
 test("a rejected private-file export clears old HTML and uses server share activity", async ({ page, request }) => {
   const file = await (await request.put("/api/files/export-file?name=file.txt", { headers: { ...owner, "Content-Type": "text/plain" }, data: "private bytes" })).json();
   const draft = newDraft("en");

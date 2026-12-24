@@ -90,3 +90,12 @@ it("reads damaged and missing inner ZIPs independently and rejects an invalid ma
   files["manifest.json"] = strToU8(JSON.stringify({ ...manifest, version: 2 }));
   await expect(openBackupCollection(new Blob([zipSync(files, { level: 0 }) as Uint8Array<ArrayBuffer>]))).rejects.toThrow("corruptBackup");
 });
+
+it("records stored documents that the list could not read", async () => {
+  const good = newDraft();
+  const { blob, manifest } = await exportBackupCollection({ ...repository([good]),
+    unreadable: async listed => { expect(listed).toEqual([good]); return [{ documentId: "broken", title: "Broken" }]; } });
+  expect(manifest.documents).toHaveLength(1);
+  expect(manifest.skipped).toEqual([{ documentId: "broken", title: "Broken", reason: "invalidDocument" }]);
+  expect((await openBackupCollection(blob))!.manifest).toEqual(manifest);
+});

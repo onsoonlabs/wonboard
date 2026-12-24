@@ -174,3 +174,12 @@ test("a dropped photo goes into the post and another file into the file library,
   await page.getByRole("button", { name: "Open file library", exact: true }).click();
   await expect(page.getByRole("dialog").getByText("memo.txt")).toBeVisible();
 });
+
+test("post settings describe extension storage and copying to a board", async ({ extension: { context, id } }) => {
+  const page = await openEditor(context, id);
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  const post = page.getByRole("complementary", { name: "Settings" });
+  await expect(post).toContainText("Removing the extension also deletes its writing");
+  await expect(post).toContainText("copy the text and photos in order");
+  await expect(post).not.toContainText("image store");
+});

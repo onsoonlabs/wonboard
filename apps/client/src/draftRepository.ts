@@ -112,10 +112,11 @@ export async function openDraftRepository(mode: StorageMode, onBlocked: () => vo
       for (const file of Object.values(snapshot.document.files ?? {})) {
         const blob = snapshot.blobs[file.id];
         if (!blob || blob.size !== file.size) throw new Error("missingMedia");
-        if (uploaded.get(file.id) === file.sha256) continue;
+        // 새 글은 앞선 시도에서 올린 첨부라도 다시 확인한다. 그사이 보관함에서 지웠을 수 있다.
+        if (revision > 0 && uploaded.get(file.id) === file.sha256) continue;
         const saved = await (await sitesRequest(`/api/files/${file.id}?name=${encodeURIComponent(file.originalName)}`, {
           method: "PUT", headers: { "Content-Type": file.mime }, body: blob,
-        })).json();
+        }).catch(e => { throw e instanceof StorageConflict ? new Error("missingFile") : e; })).json();
         if (saved.sha256 !== file.sha256) throw new Error("missingMedia");
         uploaded.set(file.id, file.sha256);
       }

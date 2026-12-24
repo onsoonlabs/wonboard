@@ -11,8 +11,8 @@ function copyTitle(title: string, locale: Locale) {
   return title.slice(0, segments.containing(end)!.index) + suffix;
 }
 
-export function duplicateDraft(source: Draft, locale: Locale): Draft {
-  const { document, blobs } = recoveredDraft(withoutUnusedMedia(source));
+export function duplicateDraft(source: Draft, locale: Locale, fileIds?: Map<string, string>): Draft {
+  const { document, blobs } = recoveredDraft(withoutUnusedMedia(source), fileIds);
   const { schemaVersion, documentId, revision, updatedAt, defaultFont, autoRenameAttachments, content, media, files } = document;
   return { document: {
     schemaVersion, documentId, revision, updatedAt, locale: document.locale,

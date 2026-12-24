@@ -15,7 +15,8 @@ export function findLatestActiveDraft(drafts: Draft[]): Draft | undefined {
 export function latestActiveDraft(drafts: Draft[], locale: Locale): Draft {
   return findLatestActiveDraft(drafts) ?? newDraft(locale);
 }
-export function recoveredDraft(value: Draft): Draft {
+/** fileIds에는 새로 정한 첨부 ID가 남는다. 같은 원본을 다시 복제할 때 넘기면 이미 올린 첨부를 그대로 쓴다. */
+export function recoveredDraft(value: Draft, fileIds = new Map<string, string>()): Draft {
   const { trashedAt: _trashedAt, ...document } = value.document;
   let content = document.content, files = document.files, blobs = value.blobs;
   let supported = true;
@@ -23,14 +24,14 @@ export function recoveredDraft(value: Draft): Draft {
   if (supported && files && Object.keys(files).length) {
     // A portable copy must not reuse a deleted library entry's tombstone or
     // revive its old public links. Preserve bytes, remap only supported file refs.
-    const ids = new Map(Object.keys(files).map(id => [id, crypto.randomUUID()]));
+    for (const id of Object.keys(files)) if (!fileIds.has(id)) fileIds.set(id, crypto.randomUUID());
     const remap = (node: ContentNode): ContentNode => ({ ...node,
-      ...(node.type === "fileRef" ? { attrs: { ...node.attrs, fileId: ids.get(String(node.attrs?.fileId)) } } : {}),
+      ...(node.type === "fileRef" ? { attrs: { ...node.attrs, fileId: fileIds.get(String(node.attrs?.fileId)) } } : {}),
       ...(node.content ? { content: node.content.map(remap) } : {}),
     });
     content = remap(content);
-    files = Object.fromEntries(Object.entries(files).map(([id, file]) => [ids.get(id)!, { ...file, id: ids.get(id)! }]));
-    blobs = Object.fromEntries(Object.entries(blobs).map(([id, blob]) => [ids.get(id) ?? id, blob]));
+    files = Object.fromEntries(Object.entries(files).map(([id, file]) => [fileIds.get(id)!, { ...file, id: fileIds.get(id)! }]));
+    blobs = Object.fromEntries(Object.entries(blobs).map(([id, blob]) => [fileIds.get(id) ?? id, blob]));
   }
   return { ...value, blobs, document: { ...document, content, ...(files ? { files } : {}), documentId: crypto.randomUUID(), revision: 0,
     updatedAt: new Date().toISOString() } };

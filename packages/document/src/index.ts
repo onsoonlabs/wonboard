@@ -61,7 +61,13 @@ export const limits = {
   images: 100,
   archiveBytes: 256 * 1024 * 1024,
   text: 2_000_000,
+  // 닿으면 거절한다. 문서 자신이 깊이 0이고 노드 하나다.
+  depth: 40,
+  nodes: 100_000,
 };
+/** 번호 목록의 시작값. 문서 JSON은 null도 받지만 편집기는 받지 않는다. */
+export const isListStart = (value: unknown) =>
+  Number.isSafeInteger(value) && Number(value) >= 1 && Number(value) <= 100_000;
 export const emptyContent = (): ContentNode => ({
   type: "doc",
   content: [{ type: "paragraph" }],
@@ -340,11 +346,7 @@ export function nodeAttrsFitDocument(type: unknown, attrs: unknown): boolean {
       !(typeof v === "string" && v.length <= limits.attributeText)
     )
       return false;
-    if (
-      key === "start" &&
-      !(Number.isSafeInteger(v) && Number(v) >= 1 && Number(v) <= 100000)
-    )
-      return false;
+    if (key === "start" && !isListStart(v)) return false;
   }
   if (type === "media" && !isMediaId(attrs.mediaId)) return false;
   if (type === "fileRef" && (!isMediaId(attrs.fileId) || typeof attrs.label !== "string" || !attrs.label.length)) return false;
@@ -434,8 +436,8 @@ export function validateDocument(
     requireThat(
       isObject(n) &&
         typeof n.type === "string" &&
-        depth < 40 &&
-        ++nodeCount < 100_000,
+        depth < limits.depth &&
+        ++nodeCount < limits.nodes,
     );
     for (const key of Object.keys(n))
       if (!["type", "text", "attrs", "marks", "content"].includes(key))

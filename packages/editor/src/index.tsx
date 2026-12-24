@@ -13,6 +13,7 @@ import {
   limits,
   fontFamily,
   type FontId,
+  isListStart,
   markAttrsFitDocument,
   nodeAttrsFitDocument,
   type ContentNode,
@@ -154,71 +155,22 @@ const textOf = (doc: MeasurableDoc) =>
   doc.content.size <= limits.text ? 0 : doc.textContent.length;
 export const allowsTextChange = (next: MeasurableDoc, previous: MeasurableDoc) =>
   textOf(next) <= limits.text || textOf(next) <= textOf(previous);
-type TraversableDoc = MeasurableDoc & {
-  descendants(
-    visit: (node: {
-      type: { name: string };
-      attrs: Record<string, unknown>;
-      marks?: readonly {
-        type: { name: string };
-        attrs: Record<string, unknown>;
-      }[];
-    }) => boolean | void,
-  ): void;
-};
-type StructuralNode = {
-  childCount: number;
-  child(index: number): StructuralNode;
-};
-export const hasValidDocumentStructure = (root: StructuralNode) => {
+/** 저장 계약에 맞는 문서인지 본다. 입력마다 도는 검사라 문서를 한 번만 훑고, 어긋난 노드를 만나면 멈춘다. */
+const fitsDocument = (root: ProseMirrorNode) => {
   let count = 0;
-  const visit = (node: StructuralNode, depth: number): boolean => {
-    count++;
-    if (depth >= 40 || count >= 100_000) return false;
+  const visit = (node: ProseMirrorNode, depth: number): boolean => {
+    if (depth >= limits.depth || ++count >= limits.nodes) return false;
+    if (depth > 0) {
+      const type = node.type.name;
+      if (type === "orderedList" && !isListStart(node.attrs.start)) return false;
+      if (!nodeAttrsFitDocument(type, node.attrs)) return false;
+      if (!node.marks.every(mark => markAttrsFitDocument(mark.type.name, mark.attrs))) return false;
+    }
     for (let index = 0; index < node.childCount; index++)
       if (!visit(node.child(index), depth + 1)) return false;
     return true;
   };
   return visit(root, 0);
-};
-export const hasValidOrderedListStarts = (doc: TraversableDoc) => {
-  let valid = true;
-  doc.descendants((node) => {
-    if (
-      node.type.name === "orderedList" &&
-      (!Number.isSafeInteger(node.attrs.start) ||
-        Number(node.attrs.start) < 1 ||
-        Number(node.attrs.start) > 100000)
-    ) {
-      valid = false;
-      return false;
-    }
-  });
-  return valid;
-};
-export const hasValidMarkAttributes = (doc: TraversableDoc) => {
-  let valid = true;
-  doc.descendants((node) => {
-    if (
-      node.marks?.some(
-        (mark) => !markAttrsFitDocument(mark.type.name, mark.attrs),
-      )
-    ) {
-      valid = false;
-      return false;
-    }
-  });
-  return valid;
-};
-export const hasValidNodeAttributes = (doc: TraversableDoc) => {
-  let valid = true;
-  doc.descendants((node) => {
-    if (!nodeAttrsFitDocument(node.type.name, node.attrs)) {
-      valid = false;
-      return false;
-    }
-  });
-  return valid;
 };
 // 코드 블록은 글자만 담는다. 문단을 코드 블록으로 바꾸거나 앞의 코드 블록에 합치면 ProseMirror가
 // 첨부 노드만 하나씩 조용히 지운 뒤 나머지를 옮긴다. 그런 변경은 통째로 거부해 첨부를 지킨다.
@@ -244,10 +196,7 @@ export const DocumentLimits = Extension.create({
         filterTransaction: (transaction, state) =>
           !transaction.docChanged ||
           (allowsTextChange(transaction.doc, state.doc) &&
-            hasValidOrderedListStarts(transaction.doc) &&
-            hasValidNodeAttributes(transaction.doc) &&
-            hasValidMarkAttributes(transaction.doc) &&
-            hasValidDocumentStructure(transaction.doc) &&
+            fitsDocument(transaction.doc) &&
             !dropsFileIntoCodeBlock(transaction)),
       }),
       new Plugin({

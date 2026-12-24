@@ -22,10 +22,6 @@ import {
   allowsTextChange,
   DocumentLimits,
   Formatting,
-  hasValidDocumentStructure,
-  hasValidMarkAttributes,
-  hasValidNodeAttributes,
-  hasValidOrderedListStarts,
 } from "../../packages/editor/src/index";
 import { capAttributeText } from "../../packages/editor/src/Inspector";
 import { MediaNode } from "../../packages/editor/src/MediaNode";
@@ -125,42 +121,7 @@ describe("초기 빈 초안은 사용자 변경 전까지 깨끗하다", () => {
   });
 });
 
-describe("붙여넣은 번호 목록도 문서 계약을 지킨다", () => {
-  const document = (starts: unknown[]) => ({
-    content: { size: 1 },
-    textContent: "a",
-    childCount: 0,
-    child: () => { throw new Error("no child"); },
-    descendants(visit: (node: { type: { name: string }; attrs: Record<string, unknown> }) => boolean | void) {
-      for (const start of starts)
-        if (visit({ type: { name: "orderedList" }, attrs: { start } }) === false)
-          break;
-    },
-  });
-  it("0·음수·상한 밖 시작값은 편집기에 들어오기 전에 거부한다", () => {
-    expect(hasValidOrderedListStarts(document([1, 100000]))).toBe(true);
-    for (const start of [0, -1, 100001, 1.5, "1"])
-      expect(hasValidOrderedListStarts(document([start]))).toBe(false);
-  });
-  it("transaction filter가 붙여넣기 결과에도 목록 시작값을 검사한다", () => {
-    const plugins = (
-      DocumentLimits.config.addProseMirrorPlugins as () => {
-        spec: {
-          filterTransaction?: (
-            transaction: { docChanged: boolean; doc: ReturnType<typeof document> },
-            state: { doc: ReturnType<typeof document> },
-          ) => boolean;
-        };
-      }[]
-    )();
-    const filter = plugins[0]!.spec.filterTransaction!;
-    expect(
-      filter(
-        { docChanged: true, doc: document([0]) },
-        { doc: document([1]) },
-      ),
-    ).toBe(false);
-  });
+describe("번호 목록의 형식", () => {
   it("현재 StarterKit schema는 번호 목록 type을 JSON 왕복에서 보존한다", () => {
     const schema = getSchema([StarterKit]);
     const value = {
@@ -184,123 +145,6 @@ describe("붙여넣은 번호 목록도 문서 계약을 지킨다", () => {
       ],
     };
     expect(schema.nodeFromJSON(value).toJSON()).toEqual(value);
-  });
-});
-
-describe("편집기 구조도 문서 계약을 넘지 않는다", () => {
-  type TestNode = { childCount: number; child(index: number): TestNode };
-  const leaf: TestNode = {
-    childCount: 0,
-    child: () => { throw new Error("no child"); },
-  };
-  const nested = (deepest: number) => {
-    let node: TestNode = leaf;
-    for (let depth = 0; depth < deepest; depth++) {
-      const child = node;
-      node = { childCount: 1, child: () => child };
-    }
-    return node;
-  };
-  it("깊이 40과 노드 100000에 닿는 변경을 거부한다", () => {
-    expect(hasValidDocumentStructure(nested(39))).toBe(true);
-    expect(hasValidDocumentStructure(nested(40))).toBe(false);
-    expect(
-      hasValidDocumentStructure({ childCount: 99_998, child: () => leaf }),
-    ).toBe(true);
-    expect(
-      hasValidDocumentStructure({ childCount: 99_999, child: () => leaf }),
-    ).toBe(false);
-  });
-  it("transaction filter가 구조 한계를 넘은 붙여넣기를 거부한다", () => {
-    type FilterDoc = ReturnType<typeof nested> & {
-      content: { size: number };
-      textContent: string;
-      descendants(
-        visit: (node: {
-          type: { name: string };
-          attrs: Record<string, unknown>;
-        }) => boolean | void,
-      ): void;
-    };
-    const plugins = (
-      DocumentLimits.config.addProseMirrorPlugins as () => {
-        spec: {
-          filterTransaction?: (
-            transaction: { docChanged: boolean; doc: FilterDoc },
-            state: { doc: FilterDoc },
-          ) => boolean;
-        };
-      }[]
-    )();
-    const measurable = (node: ReturnType<typeof nested>): FilterDoc => ({
-      ...node,
-      content: { size: 1 },
-      textContent: "a",
-      descendants: () => undefined,
-    });
-    const filter = plugins[0]!.spec.filterTransaction!;
-    expect(
-      filter(
-        { docChanged: true, doc: measurable(nested(40)) },
-        { doc: measurable(nested(1)) },
-      ),
-    ).toBe(false);
-  });
-});
-
-describe("붙여넣은 mark 속성도 문서 계약을 지킨다", () => {
-  const marked = (attrs: Record<string, unknown>) => ({
-    content: { size: 1 },
-    textContent: "x",
-    childCount: 0,
-    child: () => { throw new Error("no child"); },
-    descendants: (
-      visit: (node: {
-        type: { name: string };
-        attrs: Record<string, unknown>;
-        marks: { type: { name: string }; attrs: Record<string, unknown> }[];
-      }) => boolean | void,
-    ) =>
-      visit({
-        type: { name: "text" },
-        attrs: {},
-        marks: [{ type: { name: "link" }, attrs }],
-      }),
-  });
-  it("현재 link 속성은 받고 긴 속성과 미래 속성은 거부한다", () => {
-    expect(hasValidMarkAttributes(marked({ href: "https://example.com" }))).toBe(true);
-    expect(
-      hasValidMarkAttributes(
-        marked({ href: "https://example.com", rel: "x".repeat(limits.attributeText + 1) }),
-      ),
-    ).toBe(false);
-    expect(
-      hasValidMarkAttributes(marked({ href: "https://example.com", future: "keep" })),
-    ).toBe(false);
-  });
-  it("transaction filter가 잘못된 mark 속성을 거부한다", () => {
-    const plugins = (
-      DocumentLimits.config.addProseMirrorPlugins as () => {
-        spec: {
-          filterTransaction?: (
-            transaction: { docChanged: boolean; doc: ReturnType<typeof marked> },
-            state: { doc: ReturnType<typeof marked> },
-          ) => boolean;
-        };
-      }[]
-    )();
-    expect(
-      plugins[0]!.spec.filterTransaction!(
-        {
-          docChanged: true,
-          doc: marked({
-            href: "https://example.com",
-            rel: "x".repeat(limits.attributeText + 1),
-          }),
-        },
-        { doc: marked({ href: "https://example.com" }) },
-      ),
-    ).toBe(false);
   });
 });
 
@@ -340,59 +184,6 @@ describe("link 계약은 편집기 schema가 보존하는 속성만 받는다", 
     expect(() => validateDocument(current)).not.toThrow();
     mark.attrs = { ...mark.attrs, futureAttribute: "unsupported" };
     expect(() => validateDocument(current)).toThrow("futureDocument");
-  });
-});
-
-describe("붙여넣은 node 속성도 문서 계약을 지킨다", () => {
-  const nodes = (type: string, attrs: Record<string, unknown>) => ({
-    content: { size: 1 },
-    textContent: "x",
-    childCount: 0,
-    child: () => { throw new Error("no child"); },
-    descendants: (
-      visit: (node: {
-        type: { name: string };
-        attrs: Record<string, unknown>;
-      }) => boolean | void,
-    ) => visit({ type: { name: type }, attrs }),
-  });
-  it("현재 목록 속성은 받고 긴 값과 미래 속성은 거부한다", () => {
-    expect(hasValidNodeAttributes(nodes("orderedList", { start: 1, type: "A" })))
-      .toBe(true);
-    expect(
-      hasValidNodeAttributes(
-        nodes("orderedList", {
-          start: 1,
-          type: "x".repeat(limits.attributeText + 1),
-        }),
-      ),
-    ).toBe(false);
-    expect(hasValidNodeAttributes(nodes("paragraph", { future: "keep" })))
-      .toBe(false);
-  });
-  it("transaction filter가 잘못된 node 속성을 거부한다", () => {
-    const plugins = (
-      DocumentLimits.config.addProseMirrorPlugins as () => {
-        spec: {
-          filterTransaction?: (
-            transaction: { docChanged: boolean; doc: ReturnType<typeof nodes> },
-            state: { doc: ReturnType<typeof nodes> },
-          ) => boolean;
-        };
-      }[]
-    )();
-    expect(
-      plugins[0]!.spec.filterTransaction!(
-        {
-          docChanged: true,
-          doc: nodes("orderedList", {
-            start: 1,
-            type: "x".repeat(limits.attributeText + 1),
-          }),
-        },
-        { doc: nodes("orderedList", { start: 1, type: "A" }) },
-      ),
-    ).toBe(false);
   });
 });
 

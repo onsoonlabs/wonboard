@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { newDraft, sha256, type ContentNode, type Draft } from "@wonboard/document";
 import { unzipSync, strFromU8 } from "../../packages/document/node_modules/fflate";
 import { Marked } from "../../packages/editor/node_modules/marked";
-import { markdownFile, textFile, toMarkdown } from "../../apps/client/src/pcSave";
+import { boardSteps, markdownFile, textFile, toMarkdown, toPlainText } from "../../apps/client/src/pcSave";
+import { boardHtml } from "../../apps/client/src/htmlExport";
 import { wordFile } from "../../apps/client/src/wordSave";
 
 const text = (value: string, ...marks: { type: string; attrs?: Record<string, unknown> }[]): ContentNode =>
@@ -34,6 +35,82 @@ describe("PC 저장: 텍스트", () => {
     expect(file.name).toBe("제주 여행.txt");
     expect(file.photos).toBe(1);
     expect(await file.blob.text()).toBe("제주 여행\n\n첫 줄\n둘째 줄\nc. 셋째\n[사진: 바다.png]\n바닷가\n");
+  });
+});
+
+describe("게시판용으로 옮기기", () => {
+  const image = (caption = ""): ContentNode => ({ type: "media", attrs: { mediaId: "photo-0", caption } });
+  const item = (...content: ContentNode[]): ContentNode => ({ type: "listItem", content });
+  async function parts(...content: ContentNode[]) {
+    const { document } = await draftWith([], ["바다.png"]);
+    document.title = "  ";
+    document.content.content = content;
+    return boardSteps(document).map(step => step.type === "text"
+      ? { text: step.text, html: boardHtml(step.content, document.locale) } : step);
+  }
+  it("제목만 있어도 따로 복사하고 공백뿐인 제목은 건너뛴다", async () => {
+    const { document } = await draftWith([paragraph()]);
+    expect(boardSteps(document)).toEqual([{ type: "title", text: "제주 여행" }]);
+    expect(await parts(paragraph())).toEqual([]);
+  });
+  it("글상자와 인용을 사진 양쪽에 남기고 연속 사진 뒤에 설명을 붙인다", async () => {
+    const steps = await parts({ type: "textBox", attrs: { backgroundColor: "#fff4d6" }, content: [
+      { type: "blockquote", content: [
+        { type: "heading", attrs: { level: 2 }, content: [text("앞", { type: "bold" })] },
+        image(), image("바닷가"), paragraph(text("뒤", { type: "textStyle", attrs: { color: "#ff0000", fontSize: 24 } })),
+      ] },
+    ] });
+    expect(steps).toMatchObject([
+      { text: "앞", html: expect.stringMatching(/#fff4d6.*<blockquote.*<h2.*<strong>앞<\/strong>/) },
+      { type: "photo", id: "photo-0" }, { type: "photo", id: "photo-0" },
+      { text: "바닷가\n뒤", html: expect.stringMatching(/#fff4d6.*<blockquote.*바닷가.*font-size:24px;color:#ff0000.*뒤/) },
+    ]);
+  });
+  it("사진에서 끝난 항목 다음은 원래 번호와 종류로 시작한다", async () => {
+    for (const [type, marker] of [["1", "4"], ["a", "d"], ["I", "IV"]]) {
+      const steps = await parts({ type: "orderedList", attrs: { type, start: 3 }, content: [
+        item(paragraph(text("앞")), image()), item(paragraph(text("뒤"))),
+      ] });
+      expect(steps[2]).toMatchObject({ text: marker + ". 뒤", html: expect.stringContaining(`<ol start="4" type="${type}"`) });
+    }
+  });
+  it("사진만 든 목록 항목의 빈 문단을 따로 복사하지 않는다", async () => {
+    const steps = await parts({ type: "bulletList", content: [
+      item(paragraph(text("앞")), image()), item(paragraph(), image(), paragraph(text("뒤"))),
+    ] });
+    expect(steps).toMatchObject([{ text: "- 앞" }, { type: "photo" }, { type: "photo" },
+      { text: "  뒤", html: expect.stringMatching(/<ul.*<li style="list-style-type:none".*뒤/) }]);
+  });
+  it("중첩 목록의 한 항목이 나뉘면 뒷부분에 번호를 더 붙이지 않는다", async () => {
+    const steps = await parts({ type: "orderedList", attrs: { type: "A", start: 2 }, content: [
+      item(paragraph(text("바깥")), { type: "orderedList", attrs: { type: "i", start: 4 }, content: [
+        item(paragraph(text("안")), image(), paragraph(text("이어서"))), item(paragraph(text("다음"))),
+      ] }), item(paragraph(text("끝"))),
+    ] });
+    expect(steps[0]).toMatchObject({ text: "B. 바깥\n   iv. 안" });
+    expect(steps[2]).toMatchObject({
+      text: "       이어서\n   v. 다음\nC. 끝",
+      html: expect.stringMatching(/<ol start="2" type="A".*<li style="list-style-type:none".*<ol start="4" type="i".*<li style="list-style-type:none".*이어서.*<li>.*다음.*<li>.*끝/),
+    });
+  });
+  it("서식이 갈린 링크의 주소는 한 번만 덧붙이고 텍스트와 마크다운 저장은 그대로 둔다", async () => {
+    const href = "https://example.com/", link = { type: "link", attrs: { href } };
+    const { document } = await draftWith([paragraph(text("링크", link))]);
+    expect(boardSteps(document)).toMatchObject([{ type: "title", text: "제주 여행" }, { type: "text", text: `링크 (${href})` }]);
+    expect(toPlainText(document, photo)).toBe("제주 여행\n\n링크\n");
+    expect(toMarkdown(document)).toBe(`# 제주 여행\n\n[링크](${href})\n`);
+    const steps = await parts(paragraph(text("링", link), text("크", link, { type: "bold" }), text(" "), text(href, link)));
+    expect(steps[0]).toMatchObject({ text: `링크 (${href}) ${href}`, html: expect.stringContaining(`<a href="${href}"`) });
+  });
+  it("표 안의 첨부는 이름만, 영상은 원래 주소의 링크만 남긴다", async () => {
+    const steps = await parts(image(), { type: "table", content: [{ type: "tableRow", content: [
+      { type: "tableCell", content: [paragraph({ type: "fileRef", attrs: { fileId: "private-id", label: "a.zip" } })] },
+      { type: "tableCell", content: [paragraph(text("글", { type: "link", attrs: { href: "blob:local" } }),
+        text("자", { type: "link", attrs: { href: "chrome-extension://id/path" } }))] },
+    ] }] }, { type: "video", attrs: { provider: "vimeo", videoId: "123", startSeconds: 5, privacyHash: "", autoplay: true } });
+    expect(steps[1]).toMatchObject({ text: "a.zip\t글자\nhttps://vimeo.com/123#t=5s",
+      html: expect.stringMatching(/<table.*a\.zip.*<a href="https:\/\/vimeo.com\/123#t=5s"/) });
+    expect(steps[1]).toMatchObject({ html: expect.not.stringMatching(/data-private-file|private-id|photo-0|blob:|chrome-extension:|iframe|<img|font-family|19\.3642px/) });
   });
 });
 

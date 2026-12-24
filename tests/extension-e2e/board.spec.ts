@@ -1,5 +1,72 @@
-import { expect } from "@playwright/test";
+import { expect, type BrowserContext } from "@playwright/test";
 import { openEditor, test } from "./fixture";
+
+async function openBoard(context: BrowserContext) {
+  const board = await context.newPage();
+  await board.route("https://board.test/**", route => route.fulfill({
+    contentType: "text/html", body: '<div contenteditable="true"></div>',
+  }));
+  await board.goto("https://board.test/");
+  const field = board.locator("[contenteditable]");
+  await field.evaluate(node => node.addEventListener("paste", event => {
+    node.setAttribute("data-plain", (event as ClipboardEvent).clipboardData!.getData("text/plain"));
+  }));
+  return async () => {
+    await board.bringToFront();
+    // 입력으로 지우면 Chrome이 앞서 붙인 소제목 틀을 남긴다.
+    await field.evaluate(node => node.replaceChildren());
+    await field.press("ControlOrMeta+v");
+    return field;
+  };
+}
+
+test("paste formatting or plain text from a narrow side panel", async ({ extension: { context, id } }) => {
+  const page = await openEditor(context, id, "?view=panel", 360);
+  const editor = page.locator(".tiptap");
+  await editor.click();
+  await editor.evaluate(node => {
+    const data = new DataTransfer();
+    data.setData("text/html", '<h2>Garden</h2><p><strong>Spring</strong> <a href="https://example.org/">Guide</a></p>' +
+      "<h3>Plants</h3><table><tbody><tr><td>Rose</td></tr></tbody></table>");
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(editor.locator("table td")).toHaveText("Rose");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Transfer to a board" });
+  const row = dialog.getByRole("listitem", { name: "Text 1" });
+  const formatted = row.getByRole("button", { name: "Copy with formatting" });
+  const plain = row.getByRole("button", { name: "Copy plain text" });
+  await expect(dialog).toContainText("Some boards may remove part of the formatting.");
+  for (const width of [320, 400, 360]) {
+    await page.setViewportSize({ width, height: 860 });
+    const box = (await dialog.boundingBox())!;
+    for (const button of [formatted, plain]) {
+      const rect = (await button.boundingBox())!;
+      expect(rect.x).toBeGreaterThanOrEqual(box.x);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(Math.min(width, box.x + box.width));
+    }
+  }
+  const paste = await openBoard(context);
+  await page.bringToFront();
+  await formatted.click();
+  await expect(row.getByRole("status")).toHaveText("Copied.");
+  const rich = await paste();
+  await expect(rich.locator("strong")).toHaveText("Spring");
+  await expect(rich.locator("h2, h3")).toHaveText(["Garden", "Plants"]);
+  await expect(rich.locator("a[href]")).toHaveAttribute("href", "https://example.org/");
+  await expect(rich.locator("table td")).toHaveText("Rose");
+  await expect(rich).toHaveAttribute("data-plain", /Guide \(https:\/\/example.org\/\)/);
+
+  await page.bringToFront();
+  await page.evaluate(() => { navigator.clipboard.write = async () => { throw new DOMException("Denied", "NotAllowedError"); }; });
+  await formatted.click();
+  await expect(row.getByRole("status")).toHaveText("Could not copy. Select the text or save the photo instead.");
+  await plain.click();
+  await expect(row.getByRole("status")).toHaveText("Copied.");
+  const text = await paste();
+  await expect(text).toContainText("Guide (https://example.org/)");
+  await expect(text.locator("strong, h2, h3, a, table")).toHaveCount(0);
+});
 
 test("transfer text, a photo and more text to another origin", async ({ extension: { context, id } }) => {
   const page = await openEditor(context, id);
@@ -18,21 +85,21 @@ test("transfer text, a photo and more text to another origin", async ({ extensio
   await page.getByRole("button", { name: "Share", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Transfer to a board" });
   const rows = dialog.getByRole("listitem");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.first()).toContainText("Before the photo");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toHaveAccessibleName("Title");
+  await expect(rows.first().getByRole("button")).toHaveText("Copy plain text");
+  await expect(rows.nth(1)).toContainText("Before the photo");
   await expect(rows.last()).toContainText("After the photo");
 
-  const board = await context.newPage();
-  await board.route("https://board.test/", route => route.fulfill({
-    contentType: "text/html", body: '<div contenteditable="true">Paste here</div>',
-  }));
-  await board.goto("https://board.test/");
+  const paste = await openBoard(context);
+  await page.bringToFront();
+  await rows.first().getByRole("button").click();
+  await expect(rows.first().getByRole("status")).toHaveText("Copied.");
+  await expect(await paste()).toHaveText("Garden");
   await page.bringToFront();
   await dialog.getByRole("button", { name: "Copy photo" }).click();
-  await expect(dialog.getByText("Copied.")).toBeVisible();
-  await board.bringToFront();
-  await board.locator("div").click();
-  await board.keyboard.press("Control+v");
+  await expect(rows.nth(2).getByRole("status")).toHaveText("Copied.");
+  const board = await paste();
   await expect.poll(() => board.locator("img").evaluateAll(images =>
     images.map(image => image instanceof HTMLImageElement ? image.naturalWidth : 0))).toEqual([160]);
 

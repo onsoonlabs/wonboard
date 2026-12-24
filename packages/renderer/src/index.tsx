@@ -118,7 +118,7 @@ function renderNode(
         {children}
       </ol>
     );
-  if (node.type === "listItem") return <li>{children}</li>;
+  if (node.type === "listItem") return <li style={attrs.continued ? { listStyleType: "none" } : undefined}>{children}</li>;
   if (node.type === "codeBlock")
     return (
       <pre style={portable ? { ...margin, background: "#f5f5f5", padding: 16, overflow: "auto", fontSize: 15, whiteSpace: "pre-wrap" } : undefined}>
@@ -170,6 +170,12 @@ function renderNode(
       </div>
     );
   return children;
+}
+/** 게시판의 바탕 글꼴과 크기를 따르고 글쓴이가 지정한 서식만 남긴다. */
+export function BoardFragment({ content, locale }: { content: ContentNode; locale: WriterDocument["locale"] }) {
+  return <div lang={locale} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+    {renderNode(content, {}, true, "", true)}
+  </div>;
 }
 export function PortableDocumentBody({ document, mediaUrls, videoLinksOnly = false, tableImages }: {
   document: WriterDocument; mediaUrls: Record<string, string>; videoLinksOnly?: boolean; tableImages?: TableImages;

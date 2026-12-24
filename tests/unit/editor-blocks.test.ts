@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
-import { EditorState, TextSelection, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
-import { history, undo, redo } from "../../packages/editor/node_modules/@tiptap/pm/dist/history/index.js";
+import type { Node as PMNode } from "../../packages/editor/node_modules/@tiptap/pm/dist/model/index.js";
+import { EditorState, TextSelection, type Command, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
+import { history, undo, redo, undoDepth } from "../../packages/editor/node_modules/@tiptap/pm/dist/history/index.js";
 import { DocumentLimits } from "../../packages/editor/src";
 import { FileNode } from "../../packages/editor/src/FileNode";
 import StarterKit from "../../packages/editor/node_modules/@tiptap/starter-kit/dist/index.js";
@@ -93,6 +94,54 @@ describe("첨부가 든 문단의 서식", () => {
     expect(state.doc.eq(doc)).toBe(true);
     expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
     expect(state.doc.eq(formatted.doc)).toBe(true);
+  });
+});
+
+describe("첨부가 든 문단과 코드 블록", () => {
+  const schema = getSchema([StarterKit, TextStyle, FileNode]);
+  const plugins = DocumentLimits.config.addProseMirrorPlugins as () => Plugin[];
+  const file = schema.node("fileRef", { fileId: "report", label: "보고서" });
+  const line = (...content: PMNode[]) => schema.node("paragraph", null, content);
+  const mixed = line(schema.text("앞"), file, schema.text("뒤"));
+  const code = schema.node("codeBlock", null, [schema.text("abc")]);
+  const start = (nodes: PMNode[], from: number, to = from) => {
+    const doc = schema.node("doc", null, nodes);
+    return EditorState.create({ doc, selection: TextSelection.create(doc, from, to), plugins: [...plugins(), history()] });
+  };
+  const after = (state: EditorState, command: Command) => { command(state, tr => { state = state.apply(tr); }); return state; };
+  const toCode: Command = (state, dispatch) => { dispatch!(state.tr.setBlockType(state.selection.from, state.selection.to, schema.nodes.codeBlock)); return true; };
+  const deleteSelected: Command = (state, dispatch) => { dispatch!(state.tr.deleteSelection()); return true; };
+
+  it.each([["첨부 앞의 커서", [mixed], 1, 1], ["첨부 뒤의 커서", [mixed], 4, 4], ["문단 전체", [mixed], 1, 4],
+    ["여러 문단", [line(schema.text("첫째")), mixed, line(schema.text("끝"))], 1, 10],
+    ["첨부만 둘", [line(file, file)], 1, 1],
+  ] as const)("%s에서 코드 블록으로 바꾸지 않는다", (_, nodes, from, to) => {
+    const state = start([...nodes], from, to);
+    const next = after(state, toCode);
+    expect(next.doc.eq(state.doc)).toBe(true);
+    expect(next.selection.eq(state.selection)).toBe(true);
+    expect(undoDepth(next)).toBe(0);
+  });
+  it("앞의 코드 블록에 합치지 않는다", () => {
+    const state = start([code, mixed], 6);
+    expect(state.apply(state.tr.join(5)).doc.eq(state.doc)).toBe(true);
+    const plain = start([code, line(schema.text("뒤"))], 6);
+    expect(plain.apply(plain.tr.join(5)).doc.firstChild!.textContent).toBe("abc뒤");
+  });
+  it("첨부 없는 문단은 바꾸고 되돌리며, 직접 고른 첨부는 지울 수 있다", () => {
+    const plain = start([line(schema.text("가"))], 1);
+    const changed = after(plain, toCode);
+    expect(changed.doc.firstChild!.type.name).toBe("codeBlock");
+    expect(after(changed, undo).doc.eq(plain.doc)).toBe(true);
+    expect(after(start([mixed], 2, 3), deleteSelected).doc.textContent).toBe("앞뒤");
+    expect(after(start([code, mixed], 3, 8), deleteSelected).doc.textContent).toBe("ab뒤");
+  });
+  it("코드 블록을 바꾸고 첨부를 넣은 변경을 한 번에 취소한다", () => {
+    const state = start([code], 1);
+    const tr = state.tr.setBlockType(1, 1, schema.nodes.paragraph);
+    const next = state.apply(tr.insert(4, file));
+    expect(next.doc.firstChild!.childCount).toBe(2);
+    expect(after(next, undo).doc.eq(state.doc)).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures";
+import type { Editor } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
 import { libraryRoundTrip } from "../helpers/library-backup";
 
 test("library backup keeps unattached files, leaves trash out and restores them as new files", async ({ page }, testInfo) => {
@@ -146,6 +147,46 @@ test("bold around an attachment saves and survives reload", async ({ page }) => 
   await page.reload();
   await expect(body.locator(".wb-file")).toHaveText("one.txt");
   await expect(body.locator("strong")).toHaveText(["before", "after"]);
+});
+
+test("a paragraph with an attachment never turns into a code block", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const body = page.getByRole("textbox", { name: "Document body" });
+  await body.click();
+  await page.locator(".writing-block").first().selectOption("codeBlock");
+  await page.keyboard.type("code");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+  await page.keyboard.type("report ");
+  await page.getByRole("tab", { name: "Attachments 0", exact: true }).click();
+  await page.locator(".attachments-panel").getByRole("button", { name: "File library", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "File library", exact: true });
+  await panel.locator('input[type="file"][multiple]').setInputFiles({ name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one") });
+  await panel.getByRole("checkbox", { name: "one.txt", exact: true }).check();
+  await panel.getByRole("button", { name: "Insert selected files" }).click();
+  const paragraph = body.locator("p").filter({ has: page.locator(".wb-file") });
+  await expect(paragraph).toHaveText("report one.txt");
+
+  await expect(page.locator(".writing-block").first().locator('option[value="codeBlock"]')).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Alt+c");
+  await paragraph.click({ position: { x: 1, y: 8 } });
+  // 편집기가 새 커서를 읽기 전에 키를 누르면 브라우저가 대신 지운다. 사람보다 빠른 시험에서만 생긴다.
+  await expect.poll(() => body.evaluate(element => {
+    const { $from } = (element as unknown as { editor: Editor }).editor.state.selection;
+    return $from.parent.firstChild?.text === "report " && $from.parentOffset;
+  })).toBe(0);
+  await page.keyboard.press("Backspace");
+  await expect(paragraph).toHaveText("report one.txt");
+  await paragraph.click({ button: "right", position: { x: 5, y: 5 } });
+  await expect(page.locator(".edit-menu").getByRole("menuitem", { name: "Code Unavailable with an attachment" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+
+  await page.reload();
+  await expect(body.locator("pre")).toHaveText("code");
+  const download = page.waitForEvent("download");
+  await paragraph.getByRole("link", { name: "one.txt", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("one.txt");
 });
 
 test("cancelling file selection preserves text, cursor and saved state", async ({ page }) => {

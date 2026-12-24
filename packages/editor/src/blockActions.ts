@@ -31,6 +31,16 @@ export function isBlockType(editor: Editor, type: TurnIntoType) {
   if (type === "paragraph") return editor.isActive("paragraph") && !["bulletList", "orderedList", "blockquote", "codeBlock", "textBox"].some(name => editor.isActive(name));
   return editor.isActive(type);
 }
+/** 고른 문단에 첨부가 있으면 코드 블록으로 바꿀 수 없다. 코드 블록은 첨부를 담지 못한다. */
+export function selectionHasFiles(editor: Editor) {
+  let found = false;
+  for (const { $from, $to } of editor.state.selection.ranges)
+    editor.state.doc.nodesBetween($from.pos, $to.pos, node => {
+      if (node.isTextblock) node.forEach(child => { found ||= child.type.name === "fileRef"; });
+      return !node.isTextblock;
+    });
+  return found;
+}
 export function turnInto(editor: Editor, type: TurnIntoType) {
   if (isBlockType(editor, type)) return;
   const chain = editor.chain().focus();
@@ -114,6 +124,7 @@ export function insertBlock(editor: Editor, type: Exclude<InsertType, "image">, 
 export function canInsertBlock(editor: Editor, type: InsertType, remove?: { from: number; to: number }) {
   // 표 칸은 문단만 담는다. 표·구분선은 표 뒤로 밀려 들어가 뜻밖의 자리에 생기므로 칸 안에서는 막는다.
   if (editor.isActive("table")) return type === "paragraph";
+  if (type === "codeBlock" && selectionHasFiles(editor)) return false;
   // 이미 문단인 줄을 문단으로 바꾸는 것은 할 일이 없을 뿐 실패가 아니다.
   if (type === "paragraph" || type === "image") return true;
   const chain = editor.can().chain();

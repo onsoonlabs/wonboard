@@ -14,6 +14,7 @@ import nanumSerifLicense from "@fontsource/nanum-myeongjo/LICENSE?url";
 import gowunSerifLicense from "@fontsource/gowun-batang/LICENSE?url";
 import manropeLicense from "@fontsource-variable/manrope/LICENSE?url";
 import nanumGothicLicense from "@fontsource/nanum-gothic/LICENSE?url";
+import { selectionHasFiles } from "./blockActions";
 
 const fontLicenses: Partial<Record<FontId, string>> = { sans: pretendardLicense, serif: serifLicense, soft: softLicense, mono: monoLicense,
   "noto-sans": notoSansLicense, "nanum-serif": nanumSerifLicense, "gowun-serif": gowunSerifLicense, manrope: manropeLicense, "nanum-gothic": nanumGothicLicense };
@@ -65,6 +66,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
     else if (Number.isFinite(value) && value >= 12 && value <= 96) setStyle("fontSize", value, focus);
     else setSize(String(effectiveSize ?? ""));
   }
+  const hasFiles = selectionHasFiles(editor);
   function clearFormatting() {
     if (disabled || editor.view.composing) return;
     const { empty, from, $from } = editor.state.selection;
@@ -91,7 +93,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
           }}>
           <option value="paragraph">{t("paragraph")}</option>
           {[1, 2, 3].map(level => <option key={level} value={`h${level}`}>{t("heading")} {level}</option>)}
-          <option value="codeBlock">{t("codeBlock")}</option>
+          <option value="codeBlock" disabled={hasFiles}>{t("codeBlock")}{hasFiles ? ` · ${t("codeBlockHasFiles")}` : ""}</option>
         </select>
         <select className="writing-font" aria-label={t("writingFont")} value={selectedFont}
           title={t(primaryFontIds.includes(selectedFont) ? "primaryFonts" : "supplementalFontHint")}

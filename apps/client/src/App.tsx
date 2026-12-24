@@ -351,6 +351,7 @@ export default function App({
     position: number,
     instance: EditorHandle,
     pastedCount?: number,
+    command?: { from: number; to: number; text: string },
   ) {
     // 끌어 놓거나 붙여 넣은 것 중 PNG·JPEG 사진만 글에 넣고, 나머지 파일은 파일 보관함에 올린다.
     // 형식 표시(File.type)는 비어 있을 수 있어 파일 앞 바이트로 가린다. 사진 검사는 importImages가 한다.
@@ -364,7 +365,10 @@ export default function App({
       return;
     }
     const snapshot = writer.snapshot();
-    if (!snapshot || busy || importing.current) return;
+    // 복구본을 어떻게 할지 정하기 전에는 본문을 바꿔도 저장되지 않는다. 편집기와 함께 사진도 막는다.
+    const locked = () => writerState.current.readOnly || writerState.current.recovery.length > 0;
+    if (!snapshot || busy || importing.current || locked()) return;
+    const version = writer.selectionVersion;
     importing.current = true;
     setBusy(true);
     setNotice("busyImages");
@@ -385,6 +389,10 @@ export default function App({
             .reduce((sum, file) => sum + file.size, 0),
         },
       );
+      // 사진을 읽는 동안 다른 글로 바뀌었거나 `/사진` 글자가 달라졌으면 넣지 않는다.
+      if (locked() || writerState.current.selectionVersion !== version || instance.isDestroyed ||
+          (command && instance.state.doc.textBetween(command.from, Math.min(command.to, instance.state.doc.content.size)) !== command.text))
+        throw new Error("imageInsertFailed");
       const media = { ...snapshot.document.media };
       const blobs = { ...snapshot.blobs };
       for (const item of imported) {
@@ -393,7 +401,7 @@ export default function App({
       }
       if (
         !insertImagesWhenAccepted(instance, position, imported, () =>
-          writer.update({ media }, blobs),
+          writer.update({ media }, blobs), command,
         )
       )
         throw new Error("imageInsertFailed");
@@ -813,7 +821,7 @@ export default function App({
                 locale={locale}
                 urls={urls}
                 editor={editor}
-                busy={busy}
+                busy={busy || writer.readOnly || writer.recovery.length > 0}
                 onImages={images}
                 onRename={(autoRenameAttachments) =>
                   writer.update({ autoRenameAttachments })

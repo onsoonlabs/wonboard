@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { syntheticPng } from "../helpers/sites-runtime";
 import { test, expect } from "./fixtures";
 
 const bodyOf = (page: Page) => page.getByRole("textbox", { name: "Document body" });
@@ -313,4 +314,39 @@ test("block menu converts a list into a heading", async ({ page }) => {
   await page.getByRole("button", { name: "Drag to move. Click for block options." }).click();
   await page.getByRole("menu").getByRole("menuitem", { name: "Heading 2" }).click();
   await expect(body.locator("h2")).toHaveText("목록 항목");
+});
+
+test("a slash photo command keeps its text and format until the photo is in place", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), command = body.locator("strong");
+  await body.click();
+  await page.keyboard.type("앞 문단");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.press("/");
+  await page.keyboard.insertText("image");
+  await expect(command).toHaveText("/image");
+  const choose = async (name: string, buffer: Buffer) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles({ name, mimeType: "image/png", buffer });
+  };
+  await choose("broken.png", syntheticPng.subarray(0, 24));
+  await expect(page.getByRole("status").filter({ hasText: "Use a valid, static PNG or JPEG" })).toBeVisible();
+  await expect(command).toHaveText("/image");
+  // 다시 클릭하지 않아도 이어서 칠 수 있다. 글자를 지웠다 다시 쳐서 메뉴를 연다.
+  await expect(body).toHaveAttribute("contenteditable", "true");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.press("/");
+  await page.keyboard.insertText("image");
+  // 되돌리기는 0.5초 안에 이어진 입력을 한 번으로 묶는다. 파일을 고르는 동안만큼 띄운다.
+  await page.waitForTimeout(600);
+  await choose("photo.png", Buffer.from(syntheticPng));
+  await expect(body.locator(".wb-media img")).toHaveCount(1);
+  await expect(body).not.toContainText("/image");
+  await expect(body.locator("p").first()).toHaveText("앞 문단");
+  await expect(body).toHaveAttribute("contenteditable", "true");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(body.locator(".wb-media img")).toHaveCount(0);
+  await expect(body).toContainText("/image");
 });

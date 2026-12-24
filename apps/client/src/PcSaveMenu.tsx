@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { referencedFileIds, type Draft, type Locale } from "@wonboard/document";
 import { DocumentPreview } from "@wonboard/renderer";
 import { translator, type MessageKey } from "@wonboard/locales";
 import { download, imageNames, markdownFile, photoBytes, saveName, textFile } from "./pcSave";
 import { wordFile } from "./wordSave";
+import { useMenuFocus } from "./useMenuFocus";
 
 // 한 쪽에 들어가는 본문 높이(px). style.css의 @page(A4, 위아래 여백 16mm)와 같아야 한다.
 const pageHeight = (297 - 2 * 16) * 96 / 25.4;
@@ -93,8 +94,8 @@ function TextWarning({ locale, photos, onConfirm, onClose }: { locale: Locale; p
   </dialog>;
 }
 
-export function PcSaveMenu({ locale, disabled, pdfUnavailable = false, formatsDisabled, snapshot, onPrint, onDesktopPdf, onBackup, onBackupAll, onNotice, onError, onClose }: {
-  locale: Locale; disabled: boolean;
+export function PcSaveMenu({ trigger, locale, disabled, pdfUnavailable = false, formatsDisabled, snapshot, onPrint, onDesktopPdf, onBackup, onBackupAll, onNotice, onError, onClose }: {
+  trigger: RefObject<HTMLElement | null>; locale: Locale; disabled: boolean;
   /** 글꼴 해제 샌드박스가 없는 확장판(Safari)은 PDF 직접 저장 대신 인쇄를 안내한다. */
   pdfUnavailable?: boolean;
   /** 읽기 전용으로 얼어붙은 글은 내용을 믿을 수 없어 백업만 받는다. */
@@ -103,6 +104,8 @@ export function PcSaveMenu({ locale, disabled, pdfUnavailable = false, formatsDi
   onNotice(key: MessageKey): void; onError(error: unknown): void; onClose(): void;
 }) {
   const t = translator(locale);
+  const menu = useRef<HTMLDivElement>(null);
+  useMenuFocus(true, menu, trigger);
   const [warning, setWarning] = useState<Draft | null>(null);
   const [working, setWorking] = useState(false);
   async function run(action: () => Promise<void> | void) {
@@ -117,7 +120,11 @@ export function PcSaveMenu({ locale, disabled, pdfUnavailable = false, formatsDi
   });
   const off = disabled || working, formatsOff = off || formatsDisabled;
   const current = formatsDisabled ? null : snapshot();
-  return <div className="options-menu pc-save-menu" role="dialog" aria-label={t("pcSave")}>
+  return <div ref={menu} className="options-menu pc-save-menu" role="dialog" aria-label={t("pcSave")}
+    onKeyDown={event => {
+      // 위에 뜬 확인창의 Esc는 그 창만 닫는다.
+      if (event.key === "Escape" && !(event.target as HTMLElement).closest("dialog")) onClose();
+    }}>
     <p>{t("pcSaveHint")}</p>
     {!pdfUnavailable && <><button disabled={formatsOff} onClick={() => {
       if (window.wonboardDesktopPdf) { onDesktopPdf(); onClose(); return; }

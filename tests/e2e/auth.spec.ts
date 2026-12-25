@@ -133,7 +133,8 @@ test("an open preview or dialog does not block logging in again", async ({ page,
   await body.fill("I recieve mail.");
   await page.getByRole("button", { name: "Check spelling", exact: true }).first().click();
   const spelling = page.getByRole("dialog", { name: "Check spelling" });
-  await expect(spelling.getByRole("button", { name: "Change", exact: true })).toBeVisible();
+  // 사전을 처음 읽을 때는 오래 걸린다. spelling.spec.ts와 같은 한도로 기다린다.
+  await expect(spelling.getByRole("button", { name: "Change", exact: true })).toBeVisible({ timeout: 20000 });
   await revoke();
   await expect(page.getByRole("button", { name: "Log in", exact: true })).toBeVisible();
   await expect(spelling).toHaveCount(0);

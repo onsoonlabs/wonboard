@@ -142,3 +142,28 @@ test("an open preview or dialog does not block logging in again", async ({ page,
   await expect(spelling.getByRole("button", { name: "Change", exact: true })).toBeVisible();
   await expect(body).toContainText("recieve");
 });
+
+test("a correction started from the selection settings survives logging in again", async ({ page, context }) => {
+  await context.request.post("/api/auth/login", { data: account, headers: authHeaders });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Document body" }).fill("I recieve mail.");
+  await page.getByRole("button", { name: "Selection settings" }).click();
+  const panel = page.getByRole("dialog", { name: "Selection settings" });
+  await panel.getByRole("button", { name: "Check spelling", exact: true }).click();
+  const spelling = page.getByRole("dialog", { name: "Check spelling" }), replacement = spelling.getByRole("textbox", { name: "Replace with" });
+  await expect(replacement).toBeVisible({ timeout: 20000 });
+  await replacement.fill("get");
+  await context.request.post("/api/auth/logout", { data: {}, headers: authHeaders });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByLabel("User ID", { exact: true }).click();
+  await expect(spelling).toHaveCount(0);
+  await page.keyboard.type(account.username);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(replacement).toHaveValue("get");
+  // 다시 로그인한 뒤에는 전처럼 바깥을 누르면 설정이 닫힌다.
+  await spelling.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toBeVisible();
+  await page.getByRole("textbox", { name: "Add title" }).click();
+  await expect(panel).toHaveCount(0);
+});

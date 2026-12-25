@@ -301,6 +301,8 @@ export function WonboardEditor(props: WonboardEditorProps) {
     });
     if (toolbar) resize.observe(toolbar);
     const dismiss = (event: PointerEvent) => {
+      // 로그인이 풀려 편집기가 잠긴 동안의 누름은 로그인 화면에 한 것이다. 설정과 거기서 연 창을 남겨 둔다.
+      if (panel?.closest("[inert]")) return;
       if (event.target instanceof Node && !panel?.contains(event.target) && !toolbar?.contains(event.target)) setToolPanel(null);
     };
     document.addEventListener("pointerdown", dismiss);

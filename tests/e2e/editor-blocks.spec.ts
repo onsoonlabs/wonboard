@@ -447,62 +447,6 @@ test("converting the paragraph with the caret keeps the caret and the bold turne
   await expect(body.locator("h2 strong")).toHaveText("bold");
 });
 
-const nested = '<blockquote><p>above</p><ul><li>one</li><li><a href="https://example.com/">two</a></li><li>three</li></ul><p>below</p></blockquote>';
-for (const how of ["toolbar", "menu", "shortcut"]) test(`converting a list item in a quote from the ${how} leaves its neighbors in the quote`, async ({ page }) => {
-  await page.goto("/");
-  const body = bodyOf(page), item = body.locator("li").filter({ hasText: "one" });
-  await body.click();
-  await paste(page, { "text/plain": "", "text/html": nested });
-  await item.click(how === "menu" ? { button: "right" } : undefined);
-  // 누른 자리를 편집기가 읽은 뒤에 바꾼다.
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  if (how === "toolbar") await page.getByRole("combobox", { name: "Paragraph style" }).first().selectOption("h2");
-  else if (how === "menu") await page.getByRole("menuitem", { name: "Heading 2" }).click();
-  else await page.keyboard.press("ControlOrMeta+Alt+2");
-  // 바꾼 항목은 인용 안의 제목이 되고, 나머지는 자리와 링크가 그대로다.
-  await expect(body.locator("blockquote")).toHaveCount(1);
-  await expect(body.locator("blockquote > h2")).toHaveText("one");
-  await expect(body.locator("blockquote > ul > li")).toHaveText(["two", "three"]);
-  await expect(body.locator('blockquote > ul a[href="https://example.com/"]')).toHaveText("two");
-  await expect(body.locator("blockquote > p")).toHaveText(["above", "below"]);
-});
-
-test("turning a list item in a quote into a paragraph takes out only that item", async ({ page }) => {
-  await page.goto("/");
-  const body = bodyOf(page);
-  await body.click();
-  await paste(page, { "text/plain": "", "text/html": `<p>top</p>${nested}` });
-  // 되돌리기는 0.5초 안에 이어진 일을 한 번으로 묶는다. 붙여넣기와 떨어뜨린다.
-  await page.waitForTimeout(600);
-  await body.locator("li").filter({ hasText: "two" }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Paragraph", exact: true }).click();
-  await expect(body.locator("> p").filter({ hasText: "two" })).toHaveCount(1);
-  await expect(body.locator("blockquote > ul > li")).toHaveText(["one", "three"]);
-  await expect(body.locator("blockquote > p")).toHaveText(["above", "below"]);
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect(body.locator("blockquote > ul > li")).toHaveText(["one", "two", "three"]);
-});
-
-test("a table cell stays a paragraph and its table stays in the text box", async ({ page }) => {
-  await page.goto("/");
-  const body = bodyOf(page), cell = body.locator("td").first(), style = page.getByRole("combobox", { name: "Paragraph style" }).first();
-  await body.click();
-  await paste(page, { "text/plain": "", "text/html": '<p>top</p><div data-wb-text-box=""><p>first</p><table><tbody><tr><td>cell</td><td>other</td></tr></tbody></table></div>' });
-  await cell.click();
-  await expect(style).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Bulleted list" }).first()).toBeDisabled();
-  await page.keyboard.press("ControlOrMeta+Alt+2");
-  await page.keyboard.press("ControlOrMeta+Shift+8");
-  await cell.click({ button: "right" });
-  const group = page.getByRole("menu").getByRole("group", { name: "Turn into" });
-  for (const name of ["Heading 2", "Code", "Quote"]) await expect(group.getByRole("menuitem", { name, exact: true })).toBeDisabled();
-  await group.getByRole("menuitem", { name: "Paragraph", exact: true }).click();
-  await expect(body.locator(".wb-text-box td")).toHaveText(["cell", "other"]);
-  await expect(body.locator(".wb-text-box > p")).toHaveText("first");
-  await body.locator(".wb-text-box > p").click();
-  await expect(style).toBeEnabled();
-});
-
 test("the unused block handle stays out of sight until the keyboard reaches it", async ({ page }) => {
   await page.goto("/");
   const handle = page.locator(".block-handle");

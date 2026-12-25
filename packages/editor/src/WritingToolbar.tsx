@@ -74,8 +74,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
     else if (Number.isFinite(value) && value >= 12 && value <= 96) setStyle("fontSize", value, focus);
     else resetSize();
   }
-  // 표 칸은 문단만 담으므로 거기서는 종류를 고르지 못한다.
-  const hasFiles = selectionHasFiles(editor), table = editor.isActive("table");
+  const hasFiles = selectionHasFiles(editor);
   function clearFormatting() {
     if (disabled || editor.view.composing) return;
     const { empty, from, $from } = editor.state.selection;
@@ -92,7 +91,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
     <div className={`writing-toolbar${expanded ? " writing-toolbar-expanded" : ""}`} role="toolbar" aria-label={t(expanded ? "inspectorWritingTools" : "writingToolbar")}>
       <fieldset disabled={disabled} className="writing-controls">
         <legend className="visually-hidden">{t("writingToolbar")}</legend>
-        <select className="writing-block" aria-label={t("writingStyle")} disabled={table}
+        <select className="writing-block" aria-label={t("writingStyle")}
           value={editor.isActive("heading") ? `h${block.level}` : editor.isActive("codeBlock") ? "codeBlock" : "paragraph"}
           onChange={e => {
             const chain = editor.chain().focus();
@@ -147,7 +146,7 @@ export function WritingToolbar({ editor, defaultFont = "sans", locale, composing
                 onClick={() => editor.chain().focus().updateAttributes("paragraph", { textAlign: align }).updateAttributes("heading", { textAlign: align }).run()}><Icon name={`align-${align}`} />{expanded ? <span>{t(align)}</span> : null}</button>)}
         <span className="toolbar-divider" aria-hidden="true" />
               {(["bulletList", "orderedList", "blockquote"] as const).map(type => <button key={type} type="button"
-                title={t(type)} aria-label={t(type)} aria-pressed={editor.isActive(type)} disabled={table} onMouseDown={e => e.preventDefault()}
+                title={t(type)} aria-label={t(type)} aria-pressed={editor.isActive(type)} onMouseDown={e => e.preventDefault()}
                 onClick={() => { const chain = editor.chain().focus(); if (type === "bulletList") chain.toggleBulletList().run(); else if (type === "orderedList") chain.toggleOrderedList().run(); else chain.toggleBlockquote().run(); }}><Icon name={type} />{expanded ? <span>{t(type)}</span> : null}</button>)}
         <button type="button" aria-label={t("horizontalRule")} title={t("horizontalRule")} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Icon name="horizontalRule" />{expanded ? <span>{t("horizontalRule")}</span> : null}</button>
         <button type="button" aria-label={t("link")} title={t("link")} onMouseDown={e => e.preventDefault()} onClick={onLink}><Icon name="link" />{expanded ? <span>{t("link")}</span> : null}</button>

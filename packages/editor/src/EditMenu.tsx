@@ -128,7 +128,7 @@ export function EditMenu({ editor, locale, target, desktop, onClose }: {
       <div role="group" aria-label={t("turnInto")}>
         <p className="edit-menu-note">{t("turnInto")}</p>
         {turnIntoTypes.map(type => <div key={type}>{item(<>{headingLabel(t, type)}{type === "codeBlock" && hasFiles ? <small>{t("codeBlockHasFiles")}</small> : null}</>, () => run(() => turnInto(editor, type)),
-          { disabled: table && type !== "paragraph" || type === "codeBlock" && hasFiles, pressed: isBlockType(editor, type), icon: type.startsWith("heading") ? "heading" : type })}</div>)}
+          { disabled: type === "codeBlock" && hasFiles, pressed: isBlockType(editor, type), icon: type.startsWith("heading") ? "heading" : type })}</div>)}
       </div>
       {editor.isActive("textBox") ? <>{item(t("removeTextBox"), () => run(() => unwrapTextBox(editor)))}</> : null}
       {table ? (

@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode, type CSSProperties } from "react";
 import {
   blockStyle,
+  headingSize,
+  type DocumentStyles,
   textBoxStyle,
   textStyle,
   writingFonts,
@@ -39,18 +41,19 @@ const listType = (value: unknown) =>
   (orderedListTypes as readonly string[]).includes(String(value))
     ? (String(value) as (typeof orderedListTypes)[number])
     : undefined;
-function renderNode(
-  node: ContentNode,
-  urls: Record<string, string>,
-  portable = false,
-  parent = "",
-  videoLinksOnly = false,
-  tableImages?: TableImages,
-  eagerImages = false,
-  videoLinkLabel?: string,
-): ReactNode {
+type RenderOptions = {
+  urls: Record<string, string>;
+  portable?: boolean;
+  videoLinksOnly?: boolean;
+  tableImages?: TableImages;
+  eagerImages?: boolean;
+  videoLinkLabel?: string;
+  styles?: DocumentStyles;
+};
+function renderNode(node: ContentNode, options: RenderOptions, parent = ""): ReactNode {
+  const { urls, portable, videoLinksOnly, tableImages, eagerImages, videoLinkLabel, styles } = options;
   const children = node.content?.map((child, i) => (
-    <Fragment key={i}>{renderNode(child, urls, portable, node.type, videoLinksOnly, tableImages, eagerImages, videoLinkLabel)}</Fragment>
+    <Fragment key={i}>{renderNode(child, options, node.type)}</Fragment>
   ));
   const attrs = node.attrs ?? {};
   const margin = portable ? { margin: ["listItem", "tableCell", "tableHeader"].includes(parent) ? "0" : "0 0 1.35em" } : {};
@@ -82,9 +85,14 @@ function renderNode(
       ? <a href={href} download={String(attrs.label)} rel="noopener noreferrer">{String(attrs.label)}</a>
       : <span data-private-file={String(attrs.fileId)}>{String(attrs.label)}</span>;
   }
-  if (node.type === "paragraph")
-    return <p style={{ ...(portable ? { minHeight: "1.4em" } : {}), ...style }}>{children?.length ? children : <br />}</p>;
+  if (node.type === "paragraph") {
+    const body = parent === "tableCell" || parent === "tableHeader" ? undefined : styles?.body;
+    if (body?.fontSize) style.fontSize ??= body.fontSize;
+    if (body?.lineHeight) style.lineHeight = body.lineHeight;
+    return <p style={{ ...(portable || body?.lineHeight ? { minHeight: `${body?.lineHeight ?? 1.4}em` } : {}), ...style }}>{children?.length ? children : <br />}</p>;
+  }
   if (node.type === "heading") {
+    style.fontSize ??= headingSize(styles, attrs.level);
     const Tag = attrs.level === 2 ? "h2" : attrs.level === 3 ? "h3" : "h1";
     return <Tag style={{ ...(portable ? { fontSize: attrs.level === 1 ? "2em" : attrs.level === 3 ? "1.3em" : "1.65em", lineHeight: 1.2, fontWeight: 500 } : {}), ...style }}>{children}</Tag>;
   }
@@ -172,9 +180,9 @@ function renderNode(
   return children;
 }
 /** 게시판의 바탕 글꼴과 크기를 따르고 글쓴이가 지정한 서식만 남긴다. */
-export function BoardFragment({ content, locale }: { content: ContentNode; locale: WriterDocument["locale"] }) {
+export function BoardFragment({ content, locale, styles }: { content: ContentNode; locale: WriterDocument["locale"]; styles?: DocumentStyles }) {
   return <div lang={locale} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-    {renderNode(content, {}, true, "", true)}
+    {renderNode(content, { urls: {}, portable: true, videoLinksOnly: true, styles })}
   </div>;
 }
 export function PortableDocumentBody({ document, mediaUrls, videoLinksOnly = false, tableImages }: {
@@ -182,7 +190,7 @@ export function PortableDocumentBody({ document, mediaUrls, videoLinksOnly = fal
 }) {
   return <div lang={document.locale} style={{ color: "#111", fontFamily: fontFamily(document.defaultFont),
     fontSize: "19.3642px", lineHeight: 1.4, fontWeight: 400, letterSpacing: "-0.1px",
-    whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{renderNode(document.content, mediaUrls, true, "", videoLinksOnly, tableImages)}</div>;
+    whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{renderNode(document.content, { urls: mediaUrls, portable: true, videoLinksOnly, tableImages, styles: document.styles })}</div>;
 }
 /** `print`는 종이·PDF용이다. 영상은 링크만 남기고, 화면 밖에 있어도 사진을 바로 불러온다. */
 export function DocumentPreview({
@@ -199,7 +207,9 @@ export function DocumentPreview({
   return (
     <article className="document-page preview-page" lang={document.locale} style={{ fontFamily: fontFamily(document.defaultFont) }}>
       <h1 className="document-title">{document.title}</h1>
-      <div className="tiptap">{renderNode(document.content, mediaUrls, false, "", print || !!videoLinkLabel, undefined, print, videoLinkLabel)}</div>
+      <div className="tiptap">{renderNode(document.content, {
+        urls: mediaUrls, videoLinksOnly: print || !!videoLinkLabel, eagerImages: print, videoLinkLabel, styles: document.styles,
+      })}</div>
     </article>
   );
 }

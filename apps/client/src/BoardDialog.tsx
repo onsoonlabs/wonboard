@@ -15,10 +15,10 @@ function savedPhotoLimit() {
   try { return photoLimit(localStorage.getItem(photosKey) ?? ""); } catch { return undefined; }
 }
 
-function copyFormatted(content: ContentNode, text: string, locale: Locale) {
+function copyFormatted(content: ContentNode, text: string, document: Draft["document"]) {
   // 사진과 마찬가지로 클릭 안에서 쓰기를 시작하고 HTML은 준비되는 대로 넘긴다.
   return navigator.clipboard.write([new ClipboardItem({
-    "text/html": import("./htmlExport").then(({ boardHtml }) => new Blob([boardHtml(content, locale)], { type: "text/html" })),
+    "text/html": import("./htmlExport").then(({ boardHtml }) => new Blob([boardHtml(content, document.locale, document.styles)], { type: "text/html" })),
     "text/plain": new Blob([text], { type: "text/plain" }),
   })]);
 }
@@ -96,7 +96,7 @@ export function BoardDialog({ draft, locale, urls, onClose }: {
             <p className="board-excerpt">{step.text}</p>
             <div className="export-actions">
               {step.type === "text" && <button disabled={busy} onClick={() => void run(step, () =>
-                copyFormatted(step.content, step.text, draft.document.locale), true)}>{t("boardCopyFormatted")}</button>}
+                copyFormatted(step.content, step.text, draft.document), true)}>{t("boardCopyFormatted")}</button>}
               <button disabled={busy} onClick={() => void run(step, () => navigator.clipboard.writeText(step.text), true)}>{t("boardCopyText")}</button>
             </div>
           </> : <>

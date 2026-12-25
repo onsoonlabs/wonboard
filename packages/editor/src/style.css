@@ -105,16 +105,21 @@
 .tiptap p {
   min-height: 1.4em;
 }
+.tiptap p:not(td > p, th > p, .wb-video-card p) {
+  font-size: var(--wb-body-size, inherit);
+  line-height: var(--wb-body-spacing, inherit);
+  min-height: calc(var(--wb-body-spacing, 1.4) * 1em);
+}
 .tiptap h1 {
-  font-size: 2em;
+  font-size: var(--wb-h1, 2em);
   line-height: 1.2;
 }
 .tiptap h2 {
-  font-size: 1.65em;
+  font-size: var(--wb-h2, 1.65em);
   line-height: 1.2;
 }
 .tiptap h3 {
-  font-size: 1.3em;
+  font-size: var(--wb-h3, 1.3em);
   line-height: 1.2;
 }
 .tiptap h1,
@@ -293,6 +298,34 @@
   font-size: 13px;
   line-height: 20px;
 }
+.post-style-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.wb-inspector .post-style-row label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  flex: 1;
+  margin: 0;
+}
+.post-style-row input {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.post-style-row button {
+  border: 1px solid var(--wb-border);
+  background: #fff;
+  border-radius: 4px;
+  padding: 0 9px;
+  cursor: pointer;
+  min-height: 36px;
+  color: var(--wb-accent);
+}
+.post-style-row button:hover:enabled { background: var(--wb-accent-soft); }
+.post-style-row button:disabled { color: #767676; cursor: default; }
 .wb-inspector .block-summary {
   padding-top: 16px;
   padding-bottom: 14px;

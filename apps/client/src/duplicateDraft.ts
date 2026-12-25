@@ -13,9 +13,9 @@ function copyTitle(title: string, locale: Locale) {
 
 export function duplicateDraft(source: Draft, locale: Locale, ids?: NewIds): Draft {
   const { document, blobs } = recoveredDraft(withoutUnusedMedia(source), ids);
-  const { schemaVersion, documentId, revision, updatedAt, defaultFont, autoRenameAttachments, content, media, files } = document;
+  const { schemaVersion, documentId, revision, updatedAt, defaultFont, styles, autoRenameAttachments, content, media, files } = document;
   return { document: {
     schemaVersion, documentId, revision, updatedAt, locale: document.locale,
-    title: copyTitle(document.title, locale), defaultFont, autoRenameAttachments, content, media, files,
+    title: copyTitle(document.title, locale), defaultFont, styles, autoRenameAttachments, content, media, files,
   }, blobs };
 }

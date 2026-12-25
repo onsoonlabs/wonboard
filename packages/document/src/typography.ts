@@ -18,9 +18,23 @@ export const fontFamily = (id: string = "sans") => writingFonts.find(font => fon
 export const isFontId = (value: unknown) => writingFonts.some(font => font.id === value);
 /** 문단과 드래그한 글자가 같은 모양이 되도록 '스타일' 값의 표시 규칙을 한곳에 둔다. */
 export const textVariants = ["display", "subtitle", "annotation"] as const;
+export type DocumentStyles = {
+  body?: { fontSize?: number; lineHeight?: number };
+  heading1?: { fontSize?: number };
+  heading2?: { fontSize?: number };
+  heading3?: { fontSize?: number };
+};
+
+export function headingSize(styles: DocumentStyles | undefined, level: unknown) {
+  return styles?.[level === 2 ? "heading2" : level === 3 ? "heading3" : "heading1"]?.fontSize;
+}
+
+export const variantSize = (variant: unknown) => variant === "display" ? 36 : variant === "annotation" ? 14 : undefined;
+
 export function variantStyle(variant: unknown) {
+  const size = variantSize(variant);
   return {
-    fontSize: variant === "display" ? "36px" : variant === "annotation" ? "14px" : undefined,
+    fontSize: size ? `${size}px` : undefined,
     fontWeight: variant === "display" ? 500 : undefined,
     fontStyle: variant === "subtitle" ? "italic" : undefined,
   };

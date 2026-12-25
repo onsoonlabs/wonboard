@@ -44,7 +44,7 @@ async function saveNew(repository: DraftRepository, ids: NewIds, make: () => Dra
       if (failure instanceof Error && ["notFound", "trashExpired"].includes(failure.message)) return null;
       throw failure;
     });
-    const written = ({ document }: Draft) => JSON.stringify([document.title, document.locale, document.defaultFont,
+    const written = ({ document }: Draft) => JSON.stringify([document.title, document.locale, document.defaultFont, document.styles,
       document.autoRenameAttachments, document.content, document.media, document.files ?? {}, document.trashedAt]);
     if (stored && written(stored) === written(draft)) return stored;
     ids.documentId = crypto.randomUUID();

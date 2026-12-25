@@ -1,5 +1,5 @@
 import { isVideo, attachmentNodes } from "./attachments";
-import { isFontId, textVariants, variantStyle, type FontId } from "./typography";
+import { isFontId, textVariants, variantStyle, type FontId, type DocumentStyles } from "./typography";
 export * from "./typography";
 export * from "./attachments";
 export { exifOrientation } from "./jpeg";
@@ -37,6 +37,7 @@ export type WriterDocument = {
   title: string;
   locale: Locale;
   defaultFont?: FontId;
+  styles?: DocumentStyles;
   content: ContentNode;
   media: Record<string, Media>;
   files?: Record<string, AttachmentFile>;
@@ -424,12 +425,29 @@ export function validateDocumentEnvelope(
   if (attachmentBytes > limits.mediaBytes)
     throw new DocumentError("archiveLimit");
 }
+function validateStyles(styles: unknown) {
+  requireThat(isObject(styles));
+  for (const [name, fields] of Object.entries(styles)) {
+    if (!["body", "heading1", "heading2", "heading3"].includes(name))
+      throw new DocumentError("futureDocument");
+    requireThat(isObject(fields));
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === "fontSize")
+        requireThat(typeof value === "number" && Number.isInteger(value) && value >= 12 && value <= 96);
+      else if (name === "body" && key === "lineHeight")
+        requireThat(typeof value === "number" && value >= 1 && value <= 3);
+      else throw new DocumentError("futureDocument");
+    }
+  }
+}
+
 export function validateDocument(
   value: unknown,
 ): asserts value is WriterDocument {
   requireThat(isObject(value));
   if (value.schemaVersion !== 1) throw new DocumentError("futureDocument");
   validateDocumentEnvelope(value);
+  if (value.styles !== undefined) validateStyles(value.styles);
   let nodeCount = 0;
   let textLength = 0;
   const walk = (n: unknown, parent: string, depth: number) => {

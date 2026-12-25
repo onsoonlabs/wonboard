@@ -1,0 +1,115 @@
+import { readFile } from "node:fs/promises";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { strFromU8, unzipSync } from "../../packages/document/node_modules/fflate/esm/index.mjs";
+import { test, expect, reloadAfterFonts, collectPageErrors } from "./fixtures";
+
+test("post sizes and spacing survive reopening and export to PDF and Word", async ({ page }, info) => {
+  test.setTimeout(90000);
+  const errors = collectPageErrors(page);
+  await page.goto("/");
+  const body = page.locator(".tiptap");
+  await page.locator(".document-title").fill("겨울 산책");
+  await body.click();
+  for (const [index, text] of ["숲길", "강가", "집으로"].entries()) {
+    await page.locator(".writing-toolbar").first().locator(".writing-block").selectOption(`h${index + 1}`);
+    await page.keyboard.insertText(text);
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.insertText("First");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText("Next");
+  const defaultSize = await body.locator("p").first().evaluate(el => getComputedStyle(el).fontSize);
+  const post = page.getByRole("tab", { name: "Post", exact: true });
+  await post.click();
+  await expect(page.locator(".post-styles h2")).toBeVisible();
+  const inputs = page.locator(".post-styles input");
+  for (const [index, value] of ["24", "1.75", "42", "32", "28"].entries()) await inputs.nth(index).fill(value);
+  const check = async () => {
+    for (const [tag, size] of Object.entries({ p: 24, h1: 42, h2: 32, h3: 28 }))
+      await expect(body.locator(tag).first()).toHaveCSS("font-size", `${size}px`);
+    await expect(body.locator("p").first()).toHaveCSS("line-height", "42px");
+  };
+  await check();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.locator(".preview-page p").first()).toHaveCSS("line-height", "42px");
+  await expect(page.locator(".preview-page h2").first()).toHaveCSS("font-size", "32px");
+  await page.getByRole("button", { name: "Back to editing", exact: true }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+  await reloadAfterFonts(page);
+  await check();
+  await page.locator(".document-row-actions").getByRole("button", { name: "Move to trash" }).click();
+  await page.locator(".writing-library > footer").getByRole("button", { name: /^Trash/ }).click();
+  await page.getByRole("button", { name: "Restore document", exact: true }).click();
+  await page.getByRole("button", { name: "Back to my writing", exact: true }).click();
+  await page.locator(".document-list > button").filter({ hasText: "겨울 산책" }).click();
+  await check();
+  await post.click();
+  for (const width of [1280, 320]) {
+    if (width === 320) await page.getByRole("button", { name: "Close document list" }).click();
+    await page.setViewportSize({ width, height: 815 });
+    for (const locale of ["ko", "en"]) {
+      await page.locator(".app-bar select").selectOption(locale);
+      await expect(page.locator(".post-styles h2")).toHaveText(locale === "ko" ? "글 전체 서식" : "Post typography");
+      await page.evaluate(() => document.fonts.ready);
+      for (const row of await page.locator(".post-style-row").all()) {
+        const box = (await row.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+      await page.screenshot({ path: info.outputPath(`post-${width}-${locale}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 815 });
+  const save = async (name: string) => {
+    await page.getByRole("button", { name: "Save to PC", exact: true }).click();
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name, exact: true }).click();
+    return new Uint8Array(await readFile((await (await downloading).path())!));
+  };
+  const xml = strFromU8(unzipSync(await save("Save as Word (.docx)"))["word/document.xml"]);
+  expect(xml).toContain('w:line="420" w:lineRule="auto"');
+  for (const size of [63, 48, 42, 36]) expect(xml).toContain(`<w:sz w:val="${size}"/>`);
+  const pdf = await getDocument({ data: await save("Save as PDF"), useSystemFonts: false }).promise;
+  const items = (await (await pdf.getPage(1)).getTextContent()).items.filter(item => "str" in item && item.str.trim());
+  for (const [letter, size] of [["숲", 31.5], ["강", 24], ["집", 21]] as const) {
+    const heading = items.find(item => "str" in item && item.str.startsWith(letter));
+    expect(heading && "transform" in heading && heading.transform[0]).toBeCloseTo(size, 1);
+  }
+  const lines = items.filter(item => "str" in item && /^[FN]/.test(item.str));
+  expect(lines).toHaveLength(2);
+  const positions = lines.map(item => "transform" in item ? item.transform : []);
+  expect(positions[0][0]).toBeCloseTo(18, 1);
+  expect(positions[0][5] - positions[1][5]).toBeCloseTo(31.5, 1);
+  await page.getByRole("button", { name: "Reset Body (px) to default" }).click();
+  await expect(body.locator("p").first()).toHaveCSS("font-size", defaultSize);
+  await expect(inputs.nth(1)).toHaveValue("1.75");
+  for (const button of (await page.locator(".post-styles button").all()).slice(1)) await button.click();
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+  await reloadAfterFonts(page);
+  await post.click();
+  for (const input of await inputs.all()) await expect(input).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
+test("post size and spacing leave the video card hint unchanged", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Document body" }).fill("Body text");
+  await page.getByRole("tab", { name: "Attachments 0" }).click();
+  await page.getByLabel("YouTube or Vimeo URL").fill("https://vimeo.com/76979871");
+  await page.getByRole("button", { name: "Insert video", exact: true }).click();
+
+  const hint = page.locator(".wb-video-card p");
+  const typography = () => hint.evaluate(el => {
+    const { fontSize, lineHeight } = getComputedStyle(el);
+    return { fontSize, lineHeight };
+  });
+  const before = await typography();
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  await page.getByLabel("Body (px)", { exact: true }).fill("48");
+  await page.getByLabel("Line spacing", { exact: true }).fill("2");
+  await expect(page.locator(".tiptap > p").first()).toHaveCSS("line-height", "96px");
+  expect.soft(before.fontSize).toBe("12px");
+  expect(await typography()).toEqual(before);
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+});

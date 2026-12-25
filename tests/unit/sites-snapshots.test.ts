@@ -32,6 +32,18 @@ async function fixture() {
 }
 
 describe("independent frozen writing snapshots", () => {
+  it("publishes the saved post typography in the public page", async () => {
+    const f = await fixture();
+    try {
+      const styles = { body: { fontSize: 24, lineHeight: 1.75 } };
+      const saved = await f.call(`/api/documents/${f.saved.documentId}`, "PUT", { ...f.saved, styles });
+      expect(saved.status).toBe(200);
+      const snapshot = await (await f.call("/api/snapshots", "POST", { ...f.input, documentRevision: 2 })).json();
+      const html = await (await f.call(snapshot.url, "GET", undefined, false)).text();
+      expect(html).toContain("font-size:24px");
+      expect(html).toContain("line-height:1.75");
+    } finally { f.close(); }
+  });
   it("rejects a file-share token rotation during the final snapshot commit", async () => {
     const f=await fixture(); try {
       const file=await (await f.call("/api/files/race-file?name=race.txt","PUT",{text:"race"})).json();

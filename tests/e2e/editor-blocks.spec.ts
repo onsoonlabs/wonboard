@@ -151,6 +151,22 @@ test("block handle moves and duplicates blocks", async ({ page }) => {
   await expect(body.locator("p")).toHaveText(["둘", "하나", "하나"]);
 });
 
+test("the move shortcut keeps moving the quote that the block menu moved", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page);
+  await body.click();
+  await paste(page, { "text/plain": "", "text/html": "<p>one</p><blockquote><p>two</p><p>three</p></blockquote><p>four</p>" });
+  const before = await bodyShape(page);
+  // 커서는 다른 문단에 있다.
+  await body.getByText("four").click();
+  await body.getByText("two").hover();
+  await blockHandle(page).click();
+  await page.getByRole("menuitem", { name: "Move block up" }).click();
+  await expect.poll(() => bodyShape(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  await page.keyboard.press("Alt+Shift+ArrowDown");
+  await expect.poll(() => bodyShape(page)).toEqual(before);
+});
+
 test("the block menu opens from the keyboard for the block with the caret", async ({ page }) => {
   await page.goto("/");
   const body = bodyOf(page), blocks = body.locator("p");

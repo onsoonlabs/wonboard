@@ -61,6 +61,8 @@ export function turnInto(editor: Editor, type: TurnIntoType, target?: { start: n
   else if (type === "blockquote") chain.toggleBlockquote().run();
   else if (type === "codeBlock") chain.setCodeBlock().run();
   else chain.wrapIn("textBox").run();
+  // 문서 한도에 걸려 거절되면 커서를 옮긴 일도 함께 취소된다. 고른 범위가 남으면 다음 글자가 그 글을 지우므로 커서만 따로 옮긴다.
+  if (target && !editor.state.selection.empty) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, target.start)));
   if (inside && storedMarks) editor.view.dispatch(editor.state.tr.setStoredMarks(editor.state.selection.$from.parent.type.allowedMarks(storedMarks)));
 }
 
@@ -164,8 +166,8 @@ export function moveBlock(editor: Editor, index: number, direction: -1 | 1) {
   const transaction = editor.state.tr.delete(current.pos, current.pos + current.size);
   const destination = direction < 0 ? target.pos : target.pos + target.size - current.size;
   transaction.insert(destination, node);
-  // 옮긴 블록 안의 같은 자리에 커서를 둬서 Alt+Shift+화살표를 이어 누를 수 있게 한다.
-  const offset = Math.max(0, Math.min(editor.state.selection.from - current.pos, current.size - 1));
+  // 커서를 옮긴 블록 안에 둬서 Alt+Shift+화살표를 이어 누를 수 있게 한다. 그 블록에 있던 커서는 같은 자리를 지키고, 밖에 있었으면 블록의 처음으로 온다.
+  const from = editor.state.selection.from - current.pos, offset = from >= 0 && from < current.size ? from : 0;
   transaction.setSelection(TextSelection.near(transaction.doc.resolve(destination + offset))).scrollIntoView();
   editor.view.dispatch(transaction);
   return true;

@@ -518,17 +518,19 @@ export function WonboardEditor(props: WonboardEditorProps) {
   useEffect(() => {
     const el = title.current;
     if (!el) return;
-    let width = el.clientWidth;
+    let width = el.clientWidth, frame = 0;
+    const refit = () => fitTitle(el);
     const observer = new ResizeObserver(() => {
       // 높이만 바뀐 것은 우리가 맞춘 결과다. 다시 재면 끝나지 않는다.
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      fitTitle(el);
+      // 알림을 받은 자리에서 높이를 바꾸면 브라우저가 창 오류를 낸다. 다음 프레임에 맞춘다.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(refit);
     });
-    const refit = () => fitTitle(el);
     observer.observe(el);
     document.fonts.addEventListener("loadingdone", refit);
-    return () => { observer.disconnect(); document.fonts.removeEventListener("loadingdone", refit); };
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); document.fonts.removeEventListener("loadingdone", refit); };
   }, [editor]);
   const slashText =
     editor && slash !== null

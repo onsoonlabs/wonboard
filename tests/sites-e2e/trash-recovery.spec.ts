@@ -611,7 +611,13 @@ test("every recovery copy can be told apart and reached on a small screen", asyn
   await page.evaluate(async drafts => {
     const moduleUrl = "/apps/client/src/recoveryCache.ts";
     const { cacheRecovery } = await import(moduleUrl);
-    for (const document of drafts) await cacheRecovery({ document, blobs: {} });
+    // 빠른 컴퓨터에서는 저장 시각이 겹쳐 순서가 정해지지 않는다. 앞의 둘은 일부러 겹치게 둔다.
+    const iso = Date.prototype.toISOString, start = Date.now();
+    for (const [index, document] of drafts.entries()) {
+      Date.prototype.toISOString = () => iso.call(new Date(start + Math.max(0, index - 1) * 1000));
+      await cacheRecovery({ document, blobs: {} });
+    }
+    Date.prototype.toISOString = iso;
   }, [`${long}one`, "Second copy", "Third copy", `${long}four`].map((title, index) => ({ ...newDraft("en").document, documentId: `copy-${index}`, title })));
   await page.setViewportSize({ width: 390, height: 600 });
   await page.reload();
@@ -629,12 +635,13 @@ test("every recovery copy can be told apart and reached on a small screen", asyn
   const last = notices.last().getByRole("button", { name: "Discard copy" });
   await expect(last).toBeInViewport({ ratio: 1 });
   // 하나를 처리하면 초점이 남은 사본으로, 모두 처리하면 편집기로 간다.
-  const middle = notices.filter({ hasText: "Second copy" });
-  const next = notices.nth(await notices.evaluateAll(nodes => nodes.findIndex(node => node.textContent!.includes("Second copy"))));
-  await middle.getByRole("button", { name: "Discard copy" }).press("Enter");
+  const token = (index: number) => notices.nth(index).getByRole("button").first().getAttribute("aria-describedby");
+  const next = await token(2);
+  await notices.nth(1).getByRole("button", { name: "Discard copy" }).press("Enter");
   await expect(notices).toHaveCount(3);
-  await expect(next.getByRole("button").first()).toBeFocused();
-  await notices.filter({ hasText: "Third copy" }).getByRole("button", { name: "Recover as new document" }).press("Enter");
+  await expect(notices.nth(1).getByRole("button").first()).toBeFocused();
+  expect(await token(1)).toBe(next);
+  await notices.filter({ hasText: /Second copy|Third copy/ }).first().getByRole("button", { name: "Recover as new document" }).press("Enter");
   await expect(notices).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".recovery-notice"))).toBe(true);
   for (const left of [1, 0]) {
@@ -644,4 +651,29 @@ test("every recovery copy can be told apart and reached on a small screen", asyn
   await expect(page.locator(".tiptap")).toBeFocused();
   await page.keyboard.type("Continued ");
   await expect(page.locator(".tiptap")).toContainText("Continued");
+});
+test("a copy that could not be discarded keeps the focus on Discard copy", async ({ page, request }) => {
+  await seed(request);
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toContainText("Saved original");
+  await page.evaluate(async document => {
+    const moduleUrl = "/apps/client/src/recoveryCache.ts";
+    await (await import(moduleUrl)).cacheRecovery({ document, blobs: {} });
+  }, { ...newDraft("en").document, documentId: "copy-0", title: "Unsent" });
+  await page.reload();
+  const notice = page.locator(".recovery-notice"), discard = notice.getByRole("button", { name: "Discard copy" });
+  await expect(notice).toHaveCount(1);
+  await page.evaluate(() => {
+    const remove = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function(...args) {
+      if (this.name === "copies") { IDBObjectStore.prototype.delete = remove; throw new DOMException("Test failure", "UnknownError"); }
+      return remove.apply(this, args);
+    };
+  });
+  await discard.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(discard).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator(".tiptap")).toBeFocused();
 });

@@ -1666,6 +1666,12 @@ test("the review buttons describe the current expression and what Change will do
   await expect(skip).toHaveAccessibleDescription(/^1 of 2\. Spelling suggestion: “recieve”\. Replace with “receive”\. Context: I recieve mail\./);
   await dialog.getByLabel("Replace with").fill("get");
   await expect(change).toHaveAccessibleDescription(/Replace with “get”\./);
+  // 추천에 삭제가 없으면 비우거나 빈칸만 넣어서는 바꿀 수 없다.
+  for (const blank of ["", " "]) {
+    await dialog.getByLabel("Replace with").fill(blank);
+    await expect(change).toBeDisabled();
+    await expect(skip).toHaveAccessibleDescription(/“recieve”\. Change is not available with this text\./);
+  }
   await skip.press("Enter");
   await expect(skip).toBeFocused();
   await expect(skip).toHaveAccessibleDescription(/^2 of 2\. .*Replace with “receive”\./);

@@ -65,7 +65,7 @@ Sites판은 자신의 ChatGPT 사이트에 설치해 글과 사진을 보관합�
 
 ### 내 글과 공개 사진
 
-원보드의 글 목록·초안·원본 사진은 소유자 계정으로 접근을 제한합니다. 「공유하기」에서 공개한 사진과 글 사본, 「파일 보관함」에서 만든 파일 링크만 외부 주소로 제공하며, 주소를 아는 사람은 보거나 복사할 수 있습니다. 사진에는 글 제목이나 원본 파일 이름이 함께 전달되고, 파일 링크는 원본을 그대로 줍니다. 자세한 범위는 [개인정보·저장 안내](https://onsoonlabs.github.io/wonboard/privacy.html)에 있습니다. 공개 사진은 내 ChatGPT 요금제의 Sites 사용량을 쓰니 아래 [게시판 사진과 ChatGPT 요금](#게시판-사진과-chatgpt-요금)을 먼저 읽으세요. Sites는 베타이므로 별도 ZIP 백업을 보관하세요.
+원보드의 글 목록·초안·원본 사진은 소유자 계정으로 접근을 제한합니다. 「공유하기」에서 공개한 사진과 글 사본, 「파일 보관함」에서 만든 파일 링크만 외부 주소로 제공하며, 주소를 아는 사람은 보거나 복사할 수 있습니다. 게시판용 사진에는 글 제목이나 원본 파일 이름이 함께 전달되고, 파일 링크는 원본을 그대로 줍니다. 자세한 범위는 [개인정보·저장 안내](https://onsoonlabs.github.io/wonboard/privacy.html)에 있습니다. 공개 사진은 내 ChatGPT 요금제의 Sites 사용량을 쓰니 아래 [게시판 사진과 ChatGPT 요금](#게시판-사진과-chatgpt-요금)을 먼저 읽으세요. Sites는 베타이므로 별도 ZIP 백업을 보관하세요.
 
 **워크스페이스 편집자로 초대한 사람은 Site의 실제 DB와 초안을 읽을 수 있습니다.** 원보드의 소유자 검사는 플랫폼 편집자의 접근을 막지 않습니다. 신뢰할 수 있는 사람에게만 편집 권한을 주세요. [공동 편집 안내](https://learn.chatgpt.com/docs/sites?surface=app#collaborate-on-a-site)
 
@@ -89,7 +89,7 @@ Sites판은 ChatGPT 로그인을 사용합니다. 소유자가 아직 없는 새
 
 ### 그만 쓰기
 
-삭제 전에 [백업 두 가지](https://onsoonlabs.github.io/wonboard/privacy.html#backup)를 받으세요. 사이트를 지워도 내 브라우저에 남는 자료와 지우는 방법은 [지우는 방법](https://onsoonlabs.github.io/wonboard/privacy.html#delete)에 있습니다. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
+삭제 전에 [지우거나 옮기기 전에 할 일](https://onsoonlabs.github.io/wonboard/privacy.html#backup)을 순서대로 끝내세요. 원보드를 쓴 모든 브라우저에서 저장하지 못한 편집을 먼저 복구하고, 그다음 글과 보관함 파일을 백업합니다. 사이트를 지워도 내 브라우저에 남는 자료와 지우는 방법은 [지우는 방법](https://onsoonlabs.github.io/wonboard/privacy.html#delete)에 있습니다. [Site 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)를 따라 삭제한 Site는 복원할 수 없습니다. 연결된 저장소의 삭제 범위는 별도로 확인해야 합니다. 이미 게시판에 붙인 사진이나 다른 사람이 내려받은 사본은 회수되지 않습니다.
 
 ### Sites 기능별 공식 안내
 

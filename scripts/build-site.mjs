@@ -3,6 +3,7 @@
 // 저장소에 실제로 있는지도 함께 검사해, 어긋나면 빌드를 실패시킨다.
 // 설치 문장이 가져오는 코드의 태그는 package.json의 version 한 곳에서 정한다(v + version). 새 릴리스 때
 // version만 바꾸고 `pnpm build:site --write-tag`를 돌리면 설치 문장의 태그와 작업공간 manifest의 버전이 따라온다.
+import { releaseNoteProblems } from "./site-release-notes.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -125,8 +126,7 @@ if (process.env.GITHUB_WORKFLOW === "pages") {
 const versionSlot = "<!--VERSION-->";
 if (!privacy.includes(versionSlot)) problems.push("site/privacy.html에 버전 자리가 있어야 합니다.");
 // 「다른 점」 절은 그 버전에만 맞는 말이다. 버전을 올릴 때 고치거나 지우게 한다.
-if (privacy.includes('id="released"') && !privacy.includes(`v${manifest.version}에서 다른 점`))
-  problems.push(`site/privacy.html의 「다른 점」 절이 v${manifest.version}과 맞지 않습니다. 새 버전에 맞게 고치거나 지우세요.`);
+problems.push(...releaseNoteProblems(privacy, `v${manifest.version}`));
 if (!read("apps/client/src/AboutLinks.tsx").includes("/wonboard/privacy.html")) problems.push("앱 화면의 개인정보 안내 링크가 privacy.html을 가리키지 않습니다.");
 if (problems.length) {
   console.error(problems.join("\n"));

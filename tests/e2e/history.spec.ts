@@ -3,6 +3,8 @@ import { test, expect, collectPageErrors, reloadAfterFonts } from "./fixtures";
 
 const bodyOf = (page: Page) => page.getByRole("textbox", { name: "Document body" });
 const marker = "Changed. ";
+// 맥 Chromium의 Home은 화면만 스크롤하고 커서를 줄 처음으로 옮기지 않는다.
+const lineStart = process.platform === "darwin" ? "Meta+ArrowLeft" : "Home";
 
 async function settle(page: Page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -26,7 +28,7 @@ async function prepare(page: Page) {
   // 본문 준비를 실행 취소 이력에서 빼고, 실제 키 입력 하나만 되돌린다.
   await reloadAfterFonts(page);
   await body.locator("p").first().click();
-  await page.keyboard.press("Home");
+  await page.keyboard.press(lineStart);
   await page.keyboard.insertText(marker);
   await expect(body.locator("p").first()).toHaveText(`${marker}Paragraph 0: reading here.`);
 }
@@ -74,7 +76,7 @@ for (const route of ["shortcuts", "toolbar", "edit menu", "desktop menu"] as con
     await prepare(page);
     const body = bodyOf(page);
     await body.locator("p").last().click();
-    await page.keyboard.press("Home");
+    await page.keyboard.press(lineStart);
     await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.press("Shift+ArrowRight");
     const before = await readingPosition(page);

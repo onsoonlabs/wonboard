@@ -111,4 +111,5 @@ test("post size and spacing leave the video card hint unchanged", async ({ page 
   await expect(page.locator(".tiptap > p").first()).toHaveCSS("line-height", "96px");
   expect.soft(before.fontSize).toBe("12px");
   expect(await typography()).toEqual(before);
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
 });

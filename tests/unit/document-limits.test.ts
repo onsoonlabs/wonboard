@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
+import { Editor, getSchema } from "../../packages/editor/node_modules/@tiptap/core/dist/index.js";
 import type { Node as PMNode } from "../../packages/editor/node_modules/@tiptap/pm/dist/model/index.js";
-import { EditorState, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
+import { AllSelection, EditorState, type Plugin } from "../../packages/editor/node_modules/@tiptap/pm/dist/state/index.js";
 import StarterKit from "../../packages/editor/node_modules/@tiptap/starter-kit/dist/index.js";
 import { limits, newDraft, validateDocument, type ContentNode } from "@wonboard/document";
 import { DocumentLimits } from "../../packages/editor/src";
 import { FileNode } from "../../packages/editor/src/FileNode";
 import { TextBox, tableExtensions } from "../../packages/editor/src/blocks";
 import { TextStyle } from "../../packages/editor/src/TextStyle";
+import { turnInto } from "../../packages/editor/src/blockActions";
 
 // 실제 편집기 상태에 변경을 넣어, 저장 계약을 벗어난 문서가 편집기에 들어오지 못하는지 본다.
 const schema = getSchema([StarterKit, TextStyle, FileNode, TextBox, ...tableExtensions]);
@@ -84,6 +85,23 @@ describe("편집기는 저장할 수 없는 변경을 받지 않는다", () => {
       expect(accepts(...content)).toBe(allowed);
       expect(saves(content)).toBe(allowed);
     }
+  });
+
+  it("블록 메뉴의 변환을 거절한 뒤 친 글자가 고른 글을 지우지 않는다", () => {
+    const editor = new Editor({ element: null, extensions: [StarterKit], content: { type: "doc", content: [paragraph(), paragraph("나")] } });
+    // 화면에 붙이지 않은 편집기에는 확장의 검사기가 달리지 않아 직접 단다.
+    plugins().forEach(plugin => editor.registerPlugin(plugin));
+    // 노드 수 한도를 꽉 채워 인용으로 감쌀 자리가 없다.
+    const room = limits.nodes - 1 - 5;
+    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, Array.from({ length: room }, () => editor.schema.node("paragraph"))));
+    const { doc } = editor.state;
+    expect(doc.childCount).toBe(room + 2);
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(doc)));
+    turnInto(editor, "blockquote", { start: 1, path: [doc.child(0)] });
+    expect(editor.state.doc.eq(doc)).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText("X"));
+    expect(editor.state.doc.childCount).toBe(room + 2);
+    expect(editor.state.doc.child(0).textContent).toBe("X가");
   });
 
   it("이미 잘못된 문서는 고치는 변경만 받는다", () => {

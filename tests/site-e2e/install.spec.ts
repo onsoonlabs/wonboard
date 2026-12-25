@@ -64,6 +64,14 @@ test("help toggles in place and links to the current question", async ({ page })
   }
 });
 
+test("the installation prompt keeps one rule for who can open the new site", async ({ page }) => {
+  await openStep(page, 3);
+  const shown = await page.locator("#install-prompt").inputValue();
+  expect(shown).toContain("접근 범위는 새 사이트의 처음 상태(비공개)로 두세요");
+  expect(shown).toContain("새 사이트의 처음 상태(소유자와 워크스페이스 관리자만 접근) 그대로");
+  expect(shown).not.toContain("소유자만 여는");
+});
+
 test("the ZIP fallback is offered only when the code cannot be fetched", async ({ page }) => {
   await openStep(page, 3);
   const help = page.locator("#step-3-help");

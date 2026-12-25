@@ -106,3 +106,39 @@ test("server revocation locks the editor on focus without discarding the draft",
     "보존할 문서",
   );
 });
+
+test("an open preview or dialog does not block logging in again", async ({ page, context }) => {
+  const revoke = async () => {
+    await context.request.post("/api/auth/logout", { data: {}, headers: authHeaders });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  const login = async () => {
+    await page.getByLabel("User ID", { exact: true }).click();
+    await page.keyboard.type(account.username);
+    await page.getByLabel("Password", { exact: true }).fill(account.password);
+    await page.getByRole("button", { name: "Log in", exact: true }).click();
+  };
+  await context.request.post("/api/auth/login", { data: account, headers: authHeaders });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Add title" }).fill("Kept draft");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  await expect(preview).toBeVisible();
+  await revoke();
+  await login();
+  await expect(page.getByRole("textbox", { name: "Add title" })).toHaveValue("Kept draft");
+  await expect(preview).toHaveCount(0);
+  // 맞춤법 창은 편집기 밖에 그려진다. 로그인 화면에서는 숨고, 다시 로그인하면 하던 자리로 돌아온다.
+  const body = page.getByRole("textbox", { name: "Document body" });
+  await body.fill("I recieve mail.");
+  await page.getByRole("button", { name: "Check spelling", exact: true }).first().click();
+  const spelling = page.getByRole("dialog", { name: "Check spelling" });
+  // 사전을 처음 읽을 때는 오래 걸린다. spelling.spec.ts와 같은 한도로 기다린다.
+  await expect(spelling.getByRole("button", { name: "Change", exact: true })).toBeVisible({ timeout: 20000 });
+  await revoke();
+  await expect(page.getByRole("button", { name: "Log in", exact: true })).toBeVisible();
+  await expect(spelling).toHaveCount(0);
+  await login();
+  await expect(spelling.getByRole("button", { name: "Change", exact: true })).toBeVisible();
+  await expect(body).toContainText("recieve");
+});

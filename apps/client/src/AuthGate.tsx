@@ -3,6 +3,7 @@ import { translator, type MessageKey } from "@wonboard/locales";
 import type { Locale } from "@wonboard/document";
 import App from "./App";
 import { initialLocale } from "./locale";
+import { useDialogLock } from "./useDialogLock";
 import { AboutLinks } from "./AboutLinks";
 import appIcon from "./assets/icons/icon-128.png";
 
@@ -45,6 +46,7 @@ export default function AuthGate() {
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const requestVersion = useRef(0);
   const changingSession = useRef(false);
+  useDialogLock(opened && !session);
   const t = translator(locale);
   const applySession = (value: AuthResponse) => {
     if (value.authenticated) {

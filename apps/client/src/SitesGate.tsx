@@ -4,6 +4,7 @@ import type { Locale } from "@wonboard/document";
 import App from "./App";
 import { initialLocale } from "./locale";
 import { sitesRequest } from "./draftRepository";
+import { useDialogLock } from "./useDialogLock";
 import { AboutLinks, installGuideUrl } from "./AboutLinks";
 import appIcon from "./assets/icons/icon-128.png";
 
@@ -83,6 +84,7 @@ export default function SitesGate() {
     finally { setPending(false); }
   }
   const ready = Boolean(session?.owner && !session.setupRequired);
+  useDialogLock(opened && !ready);
   return <>
     {opened && <div hidden={!ready} inert={!ready}>
       <App storageMode="sites" onLogout={async () => {

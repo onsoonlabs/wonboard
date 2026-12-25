@@ -34,7 +34,6 @@ import { TextBox, tableExtensions } from "./blocks";
 import { canInsertBlock, insertBlock, insertTypes, matchesInsertType, moveBlock, topLevelIndex, type InsertType } from "./blockActions";
 import { SelectionMenu } from "./SelectionMenu";
 import { EditMenu, type DesktopEditing, type EditMenuTarget } from "./EditMenu";
-import { BlockConversion } from "./blockConversion";
 import { BlockHandle } from "./BlockHandle";
 import { Outline } from "./Outline";
 import { documentSizeLimit } from "./documentSize";
@@ -350,7 +349,6 @@ export function WonboardEditor(props: WonboardEditorProps) {
       TextStyle,
       TextBox,
       ...tableExtensions,
-      BlockConversion,
       Find,
       DocumentLimits,
       Extension.create({

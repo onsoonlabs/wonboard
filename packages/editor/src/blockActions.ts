@@ -1,5 +1,6 @@
 import type { ChainedCommands, Editor } from "@tiptap/core";
-import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import type { Node as DocumentNode } from "@tiptap/pm/model";
+import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { liftTarget } from "@tiptap/pm/transform";
 import { textVariants } from "@wonboard/document";
 import { en, ko } from "@wonboard/locales";
@@ -26,11 +27,15 @@ export function applyVariant(editor: Editor, variant: Variant) {
 
 export const turnIntoTypes = ["paragraph", "heading1", "heading2", "heading3", "bulletList", "orderedList", "blockquote", "codeBlock", "textBox"] as const;
 export type TurnIntoType = (typeof turnIntoTypes)[number];
-export function isBlockType(editor: Editor, type: TurnIntoType) {
-  if (type.startsWith("heading")) return editor.isActive("heading", { level: Number(type.slice(7)) });
-  if (type === "paragraph") return editor.isActive("paragraph") && !["bulletList", "orderedList", "blockquote", "codeBlock", "textBox"].some(name => editor.isActive(name));
-  return editor.isActive(type);
+function matchesType(type: TurnIntoType, active: (name: string, attributes?: { level: number }) => boolean) {
+  if (type.startsWith("heading")) return active("heading", { level: Number(type.slice(7)) });
+  if (type === "paragraph") return active("paragraph") && !["bulletList", "orderedList", "blockquote", "codeBlock", "textBox"].some(name => active(name));
+  return active(type);
 }
+export const isBlockType = (editor: Editor, type: TurnIntoType) => matchesType(type, (name, attributes) => editor.isActive(name, attributes));
+/** 선택 영역이 아니라, 맨 위층부터 문단까지의 노드로 본 종류. */
+export const isBlockTypeAt = (path: DocumentNode[], type: TurnIntoType) =>
+  matchesType(type, (name, attributes) => path.some(node => node.type.name === name && (!attributes || node.attrs.level === attributes.level)));
 /** 고른 문단에 첨부가 있으면 코드 블록으로 바꿀 수 없다. 코드 블록은 첨부를 담지 못한다. */
 export function selectionHasFiles(editor: Editor) {
   let found = false;
@@ -41,9 +46,14 @@ export function selectionHasFiles(editor: Editor) {
     });
   return found;
 }
-export function turnInto(editor: Editor, type: TurnIntoType) {
-  if (isBlockType(editor, type)) return;
+/** `target`을 주면 선택 영역 대신 그 문단을 바꾼다. 커서가 이미 거기 있으면 자리와 켜 둔 글자 서식을 지키고, 아니면 문단 처음에 둔다. */
+export function turnInto(editor: Editor, type: TurnIntoType, target?: { start: number; path: DocumentNode[] }) {
+  const { selection, storedMarks } = editor.state;
+  const inside = selection instanceof TextSelection && selection.empty && selection.$from.start() === target?.start;
+  // 커서를 옮기는 일과 바꾸는 일을 한 번에 해서 실행 취소도 한 번이다.
   const chain = editor.chain().focus();
+  if (target && !inside) chain.command(({ tr }) => { tr.setSelection(TextSelection.create(tr.doc, target.start)); return true; });
+  if (target ? isBlockTypeAt(target.path, type) : isBlockType(editor, type)) { if (target && !inside) chain.run(); return; }
   if (type === "paragraph") chain.clearNodes().run();
   else if (type.startsWith("heading")) chain.setHeading({ level: Number(type.slice(7)) as 1 | 2 | 3 }).run();
   else if (type === "bulletList") chain.toggleBulletList().run();
@@ -51,6 +61,7 @@ export function turnInto(editor: Editor, type: TurnIntoType) {
   else if (type === "blockquote") chain.toggleBlockquote().run();
   else if (type === "codeBlock") chain.setCodeBlock().run();
   else chain.wrapIn("textBox").run();
+  if (inside && storedMarks) editor.view.dispatch(editor.state.tr.setStoredMarks(editor.state.selection.$from.parent.type.allowedMarks(storedMarks)));
 }
 
 /** 커서가 든 글상자를 풀어 안의 블록을 그대로 바깥에 남긴다. */
@@ -136,6 +147,13 @@ export function topLevelBlocks(editor: Editor) {
   const blocks: { pos: number; size: number; type: string }[] = [];
   editor.state.doc.forEach((node, pos) => blocks.push({ pos, size: node.nodeSize, type: node.type.name }));
   return blocks;
+}
+/** 고른 범위나 블록을 커서 하나로 접는다. 커서만 있었으면 그대로 둔다. */
+export function collapseSelection(editor: Editor) {
+  const { selection, doc, tr } = editor.state;
+  if (selection instanceof TextSelection && selection.empty) return;
+  const at = doc.resolve(selection.from), caret = Selection.findFrom(at, 1, true) ?? Selection.findFrom(at, -1, true);
+  if (caret) editor.view.dispatch(tr.setSelection(caret));
 }
 export const topLevelIndex = (editor: Editor) => editor.state.selection.$from.index(0);
 export function moveBlock(editor: Editor, index: number, direction: -1 | 1) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { releaseNoteProblems } from "../../scripts/site-release-notes.mjs";
+import { releaseNoteProblems, tagPattern } from "../../scripts/site-release-notes.mjs";
 
 const tag = "v0.2.0-beta.1", old = "v0.1.0-beta.2";
 const page = ({ koLink = tag, ko = tag, koBody = tag, enLink = tag, en = tag, enBody = tag } = {}) => [
@@ -29,4 +29,10 @@ test("an outdated heading, body or link is reported for its own language", () =>
 test("a section left in only one language is reported", () => {
   assert.ok(releaseNoteProblems(page({ en: "" }), tag).some(problem => problem.includes("한국어에만")));
   assert.ok(releaseNoteProblems(page({ ko: "" }), tag).some(problem => problem.includes("영어에만")));
+});
+
+test("a full stop or .zip after the tag is not part of it, and a longer tag is a different one", () => {
+  for (const koBody of [`${tag}.`, `${tag}.zip`, `${tag}.zip.`]) assert.deepEqual(releaseNoteProblems(page({ koBody }), tag), [], koBody);
+  for (const enBody of [`${tag}-rc`, `${tag}.2`, "v0.2.0"]) assert.equal(releaseNoteProblems(page({ enBody }), tag).length, 1, enBody);
+  assert.equal(`${old}.zip, ${old}-rc.`.replace(tagPattern, tag), `${tag}.zip, ${tag}.`);
 });

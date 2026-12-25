@@ -3,7 +3,7 @@
 // 저장소에 실제로 있는지도 함께 검사해, 어긋나면 빌드를 실패시킨다.
 // 설치 문장이 가져오는 코드의 태그는 package.json의 version 한 곳에서 정한다(v + version). 새 릴리스 때
 // version만 바꾸고 `pnpm build:site --write-tag`를 돌리면 설치 문장의 태그와 작업공간 manifest의 버전이 따라온다.
-import { releaseNoteProblems } from "./site-release-notes.mjs";
+import { releaseNoteProblems, tagPattern } from "./site-release-notes.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,8 +13,6 @@ const read = path => readFileSync(new URL(path, root), "utf8");
 const manifest = JSON.parse(read("package.json"));
 const problems = [];
 const tag = `v${manifest.version}`;
-// 태그 모양(v1.2.3, v0.1.0-beta.1). 뒤따르는 `.zip`은 포함하지 않는다.
-const tagPattern = /\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.\d+)*)?/g;
 const promptPath = "docs/install/install-prompt.txt";
 // apps/desktop처럼 manifest로 직접 패키징되는 것이 있어 작업공간 manifest도 같은 버전을 쓴다.
 // 작업공간 목록은 pnpm-workspace.yaml의 packages(`- dir/*` 꼴)에서 읽는다.

@@ -264,7 +264,7 @@ DB 변경이 있는 버전에서 달라지는 것:
 
 ## 그만 쓰는 방법
 
-1. [지우거나 옮기기 전에 할 일](https://onsoonlabs.github.io/wonboard/privacy.html#backup)을 순서대로 끝냅니다. 원보드를 쓴 모든 브라우저에서 저장하지 못한 편집을 먼저 복구한 다음 글과 보관함 파일을 백업합니다. 이전 버전에서 할 방법도 거기에 있습니다. 처리하지 못한 편집이 남았거나 백업에 실패했다면 아래로 넘어가지 마세요.
+1. [지우거나 옮기기 전에 할 일](https://onsoonlabs.github.io/wonboard/privacy.html#backup)을 순서대로 끝냅니다. 원보드를 쓴 모든 브라우저에서 저장하지 못한 편집을 먼저 복구한 다음 글과 보관함 파일을 백업합니다. 이전 버전에서 할 방법도 거기에 있습니다. 처리하지 못한 편집이 남았거나, 백업에 실패했거나, 이름이 `-original.zip`으로 끝나는 파일밖에 받지 못한 글이 있다면 아래로 넘어가지 마세요.
 2. 잠시 닫아 두기만 하려면 Sites의 공유 설정에서 접근 범위를 나 또는 고른 사람만 열 수 있게 좁힙니다. 사이트와 자료는 남습니다.
 3. 완전히 지우려면 ChatGPT에서 **Sites**를 열어 해당 사이트를 찾고 **Delete site**를 고른 뒤, 안내에 따라 사이트 이름(slug)을 입력하고 **Permanently delete**를 누릅니다. [공식 삭제 안내](https://learn.chatgpt.com/docs/sites?surface=app#take-down-or-delete-a-site)
 4. 원보드를 쓴 브라우저마다 그 사이트 주소의 데이터를 지웁니다. 사이트를 지워도 [브라우저에 남는 자료](https://onsoonlabs.github.io/wonboard/privacy.html#delete)가 있습니다.

@@ -148,12 +148,13 @@
         <h2 id="backup">지우거나 옮기기 전에 할 일</h2>
         <p>순서대로 하세요. <strong>백업을 먼저 받고 나중에 편집을 복구하면, 받은 백업에는 그 편집이 없습니다.</strong></p>
         <ol>
-          <li><strong>저장하지 못한 편집 처리 (Sites판):</strong> 저장이 끝나지 않은 편집은 그 편집을 한 브라우저에만 남아 있고, 다른 브라우저나 아래 백업에는 나오지 않습니다. 원보드를 쓴 모든 기기와 브라우저, 브라우저 프로필에서 하나씩 로그인해 열어 보세요. “저장하지 못한 편집이 있습니다.”나 “이 브라우저에 남은 이전 편집이 있습니다.”가 보이면 옆의 「복구」 또는 「새 글로 복구」를 누르고 저장이 끝날 때까지 기다립니다. 복구되지 않는 편집 옆에 「백업 내려받기 (.zip)」가 있으면 그것으로 받습니다. 없으면 지우지 말고 멈추세요.</li>
+          <li><strong>저장하지 못한 편집 처리 (Sites판):</strong> 저장이 끝나지 않은 편집은 그 편집을 한 브라우저에만 남아 있습니다. 지금 열어 둔 글의 편집은 아래 글 백업에 들어갈 수 있지만, 복구를 기다리는 편집과 다른 브라우저에 남은 편집은 들어가지 않습니다. 원보드를 쓴 모든 기기와 브라우저, 브라우저 프로필에서 하나씩 로그인해 열어 보세요. “저장하지 못한 편집이 있습니다.”나 “이 브라우저에 남은 이전 편집이 있습니다.”가 보이면 옆의 「복구」 또는 「새 글로 복구」를 누르고 저장이 끝날 때까지 기다립니다. 복구되지 않는 편집 옆에 「백업 내려받기 (.zip)」가 있으면 그것으로 받고 파일 이름을 확인합니다. 단추가 없거나 이름이 <code>-original.zip</code>으로 끝나면 지우지 말고 멈추세요.</li>
           <li><strong>휴지통 확인:</strong> 휴지통에 있는 글과 파일은 백업에서 빠집니다. 필요한 것은 먼저 복원하세요.</li>
           <li><strong>글 백업:</strong> 「PC 저장」의 「모든 글 백업 (.zip)」. 휴지통에 있지 않은 모든 글과 그 사진·첨부를 담습니다. 이 메뉴가 없는 이전 버전에서는 필요한 글을 하나씩 열어 「백업 내려받기 (.zip)」를 각각 받습니다. 이것은 지금 연 글 하나만 담습니다.</li>
           <li><strong>보관함 파일 백업:</strong> 「파일 보관함」의 「보관함 백업 (.zip)」. 글에 붙이지 않은 파일은 글 백업에 들어가지 않습니다. 이 메뉴가 없는 이전 버전에서는 필요한 파일마다 「파일 내려받기」를 누릅니다.</li>
         </ol>
-        <p><strong>처리하지 못한 편집이 남았거나 백업에 실패했다면 사이트도 브라우저 데이터도 지우지 마세요.</strong> 백업이 끝나면 담지 못한 것이 있는지 화면의 안내를 확인하세요. 글은 「더 보기」의 「백업 가져오기」로, 보관함 파일은 「파일 보관함」의 「보관함 백업 가져오기」로 되찾습니다. 되찾은 것은 새 비공개 글과 파일이 되고, 예전 공유 링크와 개인 맞춤법 사전은 돌아오지 않습니다.</p>
+        <p><strong>이름이 <code>-original.zip</code>으로 끝나는 파일은 일반 백업이 아닙니다.</strong> 원보드가 일반 백업을 만들지 못한 글에서 남아 있는 원본만 모은 파일입니다. 원본이 빠졌을 수 있고, 「백업 가져오기」로 다시 열린다고 보장할 수 없습니다. 어떤 글을 이 파일로밖에 받을 수 없다면, 필요한 내용을 다른 곳에 옮기고 확인할 때까지 사이트도 브라우저 데이터도 지우지 마세요.</p>
+        <p><strong>처리하지 못한 편집이 남았거나 백업에 실패했다면 사이트도 브라우저 데이터도 지우지 마세요.</strong> 백업이 끝나면 담지 못한 것이 있는지 화면의 안내를 확인하세요. 일반 글 백업은 「더 보기」의 「백업 가져오기」로, 보관함 파일은 「파일 보관함」의 「보관함 백업 가져오기」로 되찾습니다. 되찾은 것은 새 비공개 글과 파일이 되고, 예전 공유 링크와 개인 맞춤법 사전은 돌아오지 않습니다.</p>
 
         <h2 id="delete">지우는 방법</h2>
         <p>먼저 위의 <a href="#backup">지우기 전에 할 일</a>을 끝내세요.</p>
@@ -281,12 +282,13 @@
           <h2 id="backup-en">Before you delete or move</h2>
           <p>Follow this order. <strong>If you download a backup first and recover edits afterwards, the backup you downloaded does not contain them.</strong></p>
           <ol>
-            <li><strong>Unsaved edits (Sites edition):</strong> edits whose save did not finish stay only in the browser where you made them. They do not appear in other browsers or in the backups below. Log in and open Wonboard on every device, browser and browser profile where you used it. If you see “There are edits that were not saved.” or “Previous edits remain in this browser.”, choose Recover edits or Recover as new document beside it and wait until saving finishes. If an edit cannot be recovered and there is a Download backup (.zip) button beside it, use that. If there is none, stop and do not delete anything.</li>
+            <li><strong>Unsaved edits (Sites edition):</strong> edits whose save did not finish stay only in the browser where you made them. Edits in the document you have open now may be included in the writing backup below, but edits waiting to be recovered and edits left in other browsers are not. Log in and open Wonboard on every device, browser and browser profile where you used it. If you see “There are edits that were not saved.” or “Previous edits remain in this browser.”, choose Recover edits or Recover as new document beside it and wait until saving finishes. If an edit cannot be recovered and there is a Download backup (.zip) button beside it, use that and check the file name. If there is no button, or the name ends in <code>-original.zip</code>, stop and do not delete anything.</li>
             <li><strong>Trash:</strong> backups leave out documents and files in the trash. Restore what you need first.</li>
             <li><strong>Writing backup:</strong> Save to PC, then Back up all documents (.zip). It holds every document outside the trash with its photos and attachments. Older versions do not have this menu item: open each document you need and use Download backup (.zip), which holds only the document you have open.</li>
             <li><strong>Library file backup:</strong> File library, then Back up library (.zip). Files that are not attached to a document are not in the writing backup. In older versions without this item, use Download file for each file you need.</li>
           </ol>
-          <p><strong>If an unsaved edit is left or a backup failed, do not delete the site or clear browser data.</strong> When a backup finishes, check the notice for anything it could not include. Open writing backups with Restore backup under Options, and library backups with Import library backup in the file library. Everything comes back as new private documents and files. Old share links and your personal spelling dictionary do not come back.</p>
+          <p><strong>A file whose name ends in <code>-original.zip</code> is not a regular backup.</strong> Wonboard makes it when it cannot create a regular backup of a document, and it only gathers the originals that are left. Some may be missing, and Restore backup is not guaranteed to open it. If this is the only file you can get for a document, do not delete the site or clear browser data until you have copied what you need elsewhere and checked it.</p>
+          <p><strong>If an unsaved edit is left or a backup failed, do not delete the site or clear browser data.</strong> When a backup finishes, check the notice for anything it could not include. Open regular writing backups with Restore backup under Options, and library backups with Import library backup in the file library. Everything comes back as new private documents and files. Old share links and your personal spelling dictionary do not come back.</p>
 
           <h2>Deleting your data</h2>
           <p>First finish the steps in <a href="#backup-en">Before you delete or move</a>.</p>

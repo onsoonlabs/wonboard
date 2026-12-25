@@ -132,7 +132,10 @@ function SpellingReview({ editor, locale, close }: { editor: Editor; locale: Loc
   const describe = (item: Finding, text = item.suggestions[0] ?? item.original) => {
     const doc = snapshot.current, place = results.indexOf(item) + 1, total = results.length;
     const context = doc.textBetween(Math.max(0, item.from - 35), Math.min(doc.content.size, item.to + 35), " ");
-    const change = text === item.original
+    // 빈칸은 삭제를 추천한 표현에서만 바꿀 수 있다. 실행되지 않는 바꾸기를 된다고 읽지 않는다.
+    const change = text !== item.original && !replaceable(item.original, item.suggestions, text)
+      ? (ko ? "이 내용으로는 바꿀 수 없습니다." : "Change is not available with this text.")
+      : text === item.original
       ? (item.suggestions.length ? (ko ? "바꿀 표현이 원문과 같습니다." : "The replacement matches the original.") : (ko ? "추천 없음." : "No suggestion."))
       : text === "" ? (ko ? "바꾸면 이 표현을 삭제합니다." : "Change deletes this expression.")
       : (ko ? `바꿀 표현: “${text}”.` : `Replace with “${text}”.`);
@@ -206,7 +209,7 @@ function SpellingReplacement({ word, suggestions, describe, ko, community, disab
     </label>
     <span id={description} hidden>{describe(text)}</span>
     <div className="spelling-actions">
-      <button ref={changeButton} aria-describedby={description} type="button" onClick={() => replace(text)} disabled={disabled || word.length > 200 || (!text.trim() && !(text === "" && suggestions.includes(""))) || text === word} aria-keyshortcuts="Shift+Enter">{ko ? "바꾸기" : "Change"}<kbd aria-hidden="true">Shift + Enter</kbd></button>
+      <button ref={changeButton} aria-describedby={description} type="button" onClick={() => replace(text)} disabled={disabled || !replaceable(word, suggestions, text)} aria-keyshortcuts="Shift+Enter">{ko ? "바꾸기" : "Change"}<kbd aria-hidden="true">Shift + Enter</kbd></button>
       <button ref={skipButton} aria-describedby={description} className="spelling-secondary" type="button" disabled={disabled} onClick={next} aria-keyshortcuts="Enter">{ko ? "이번만 건너뛰기" : "Skip once"}<kbd aria-hidden="true">Enter</kbd></button>
       <button className="spelling-secondary" type="button" disabled={disabled} onClick={ignore} title={ko ? "이번 검사에서 같은 표현이 다시 나와도 모두 건너뜁니다. 사용자 사전에는 추가하지 않습니다." : "Skip every remaining occurrence of this expression in this check. Does not add it to your dictionary."}>{ko ? "같은 표현 모두 건너뛰기" : "Skip all occurrences"}</button>
     </div>
@@ -219,6 +222,11 @@ function DictionaryEntry({ initial, ko, disabled, personal, add }: { initial: st
   const duplicate = personal.some(item => personalWordKey(item) === personalWordKey(word));
   return <div className="spelling-replacement" data-dictionary><label>{ko ? "등록할 기본 단어" : "Base word to add"}<input maxLength={64} value={word} disabled={disabled} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onChange={e => setWord(e.target.value)} /></label>
     <button type="button" disabled={disabled || duplicate || !validPersonalWord(word)} onClick={() => { if (!composing.current) add(word); }}>{ko ? "사용자 사전에 추가" : "Add to dictionary"}</button>{duplicate && <small role="status">{ko ? "이미 등록된 표현입니다." : "Already in your dictionary."}</small>}</div>;
+}
+
+/** 「바꾸기」를 누를 수 있는 내용인가. 단추와 그 설명이 같은 판정을 쓴다. */
+function replaceable(word: string, suggestions: string[], text: string) {
+  return word.length <= 200 && text !== word && (!!text.trim() || text === "" && suggestions.includes(""));
 }
 
 function kindLabel(finding: Finding, ko: boolean) {

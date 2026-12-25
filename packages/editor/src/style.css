@@ -105,7 +105,7 @@
 .tiptap p {
   min-height: 1.4em;
 }
-.tiptap p:not(td > p, th > p) {
+.tiptap p:not(td > p, th > p, .wb-video-card p) {
   font-size: var(--wb-body-size, inherit);
   line-height: var(--wb-body-spacing, inherit);
   min-height: calc(var(--wb-body-spacing, 1.4) * 1em);

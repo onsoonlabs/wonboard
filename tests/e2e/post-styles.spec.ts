@@ -91,3 +91,24 @@ test("post sizes and spacing survive reopening and export to PDF and Word", asyn
   for (const input of await inputs.all()) await expect(input).toHaveValue("");
   expect(errors).toEqual([]);
 });
+
+test("post size and spacing leave the video card hint unchanged", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Document body" }).fill("Body text");
+  await page.getByRole("tab", { name: "Attachments 0" }).click();
+  await page.getByLabel("YouTube or Vimeo URL").fill("https://vimeo.com/76979871");
+  await page.getByRole("button", { name: "Insert video", exact: true }).click();
+
+  const hint = page.locator(".wb-video-card p");
+  const typography = () => hint.evaluate(el => {
+    const { fontSize, lineHeight } = getComputedStyle(el);
+    return { fontSize, lineHeight };
+  });
+  const before = await typography();
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  await page.getByLabel("Body (px)", { exact: true }).fill("48");
+  await page.getByLabel("Line spacing", { exact: true }).fill("2");
+  await expect(page.locator(".tiptap > p").first()).toHaveCSS("line-height", "96px");
+  expect.soft(before.fontSize).toBe("12px");
+  expect(await typography()).toEqual(before);
+});

@@ -220,33 +220,105 @@ test("the block menu closes when the document changes or focus leaves it", async
   await expect(menu).toHaveCount(0);
 });
 
-test("the keyboard block menu converts the paragraph it describes", async ({ page }) => {
+const blockHandle = (page: Page) => page.getByRole("button", { name: "Drag to move. Click for block options." });
+/** 글자를 누르고, 편집기가 그 자리를 읽은 뒤 키보드로 블록 메뉴를 연다. */
+async function openMenuAt(page: Page, text: string) {
+  await bodyOf(page).locator("p, h2").filter({ hasText: text }).last().click();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await blockHandle(page).focus();
+  await page.keyboard.press("Enter");
+  return page.getByRole("menu");
+}
+
+test("the block menu describes and converts the first paragraph, however it is opened", async ({ page }) => {
   await page.goto("/");
   const body = bodyOf(page);
   await body.click();
-  await paste(page, { "text/plain": "", "text/html": "<blockquote><h2>first</h2><p>last</p></blockquote><p>after</p>" });
-  await body.getByText("last").click();
-  // 누른 자리를 편집기가 읽은 뒤에 초점을 옮긴다.
-  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await settle();
-  const handle = page.getByRole("button", { name: "Drag to move. Click for block options." }), menu = page.getByRole("menu");
-  await handle.focus();
-  await page.keyboard.press("Enter");
-  const heading = menu.getByRole("menuitem", { name: "Heading 2" });
-  await expect(heading).toHaveAttribute("aria-pressed", "false");
-  await heading.press("Enter");
-  await expect(body.locator("blockquote h2")).toHaveText(["first", "last"]);
-  // 여러 문단을 고르고 열면 시작 문단만 바뀐다.
-  await body.getByText("last").click();
-  await page.keyboard.press("Shift+ArrowDown");
-  await settle();
-  await handle.focus();
-  await page.keyboard.press("Enter");
-  await expect(heading).toHaveAttribute("aria-pressed", "true");
+  await paste(page, { "text/plain": "", "text/html": "<blockquote><h2>first</h2><p>second</p><ul><li>item</li><li>next</li></ul></blockquote><p>after</p>" });
+  // 커서가 둘째 문단이나 인용 안의 목록에 있어도 대상은 첫 문단이다. 고르지 않은 항목은 인용에 남는다.
+  let menu = await openMenuAt(page, "item");
+  await expect(menu.getByRole("menuitem", { name: "Heading 2" })).toHaveAttribute("aria-pressed", "true");
   await menu.getByRole("menuitem", { name: "Heading 3" }).press("Enter");
-  await expect(body.locator("blockquote h3")).toHaveText(["last"]);
-  await expect(body.locator("blockquote h2")).toHaveText(["first"]);
-  await expect(body.locator("p", { hasText: "after" })).toHaveCount(1);
+  await expect(body.locator("blockquote h3")).toHaveText("first");
+  await expect(body.locator("blockquote li")).toHaveText(["item", "next"]);
+  await body.locator("blockquote").hover();
+  await blockHandle(page).click();
+  menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Heading 3" })).toHaveAttribute("aria-pressed", "true");
+  await menu.getByRole("menuitem", { name: "Heading 2" }).click();
+  await expect(body.locator("blockquote h2")).toHaveText("first");
+  await expect(body.locator("blockquote > p")).toHaveText("second");
+});
+
+test("the block menu converts beside a table and offers nothing where the first paragraph cannot change", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), table = "<table><tbody><tr><td>cell</td><td>other</td></tr></tbody></table>", box = body.locator(".wb-text-box");
+  await body.click();
+  await paste(page, { "text/plain": "", "text/html": `<p>top</p><div data-wb-text-box=""><p>first</p>${table}</div>` });
+  let menu = await openMenuAt(page, "cell");
+  await menu.getByRole("menuitem", { name: "Heading 2" }).press("Enter");
+  await expect(box.locator("h2")).toHaveText("first");
+  await expect(box.locator("table td")).toHaveText(["cell", "other"]);
+  for (const [html, text] of [[`<div data-wb-text-box="">${table}<p>last</p></div>`, "cell"], ['<div data-wb-text-box=""><hr><p>last</p></div>', "last"],
+    ["<blockquote><ul><li>item</li><li>next</li></ul></blockquote>", "item"]]) {
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+a");
+    await paste(page, { "text/plain": "", "text/html": `<p>top</p>${html}` });
+    menu = await openMenuAt(page, text);
+    await expect(menu.getByRole("menuitem", { name: "Duplicate" })).toBeEnabled();
+    await expect(menu.getByRole("group", { name: "Turn into" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("starting a drag closes the block menu and leaves other paragraphs alone", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page);
+  await body.click();
+  await paste(page, { "text/plain": "", "text/html": '<blockquote><p>first</p><p><a href="https://example.com/">linked</a></p></blockquote>' });
+  const menu = await openMenuAt(page, "linked"), handle = blockHandle(page);
+  await expect(menu).toBeVisible();
+  await handle.hover();
+  await page.mouse.down();
+  await page.mouse.move(5, 5, { steps: 5 });
+  await expect(menu).toHaveCount(0);
+  await page.mouse.up();
+  await expect(menu).toHaveCount(0);
+  await body.locator("blockquote").hover();
+  await handle.click();
+  await menu.getByRole("menuitem", { name: "Code", exact: true }).click();
+  await expect(body.locator("blockquote pre")).toHaveText("first");
+  await expect(body.locator('blockquote a[href="https://example.com/"]')).toHaveText("linked");
+});
+
+test("closing the block menu without a command brings the selection back", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), handle = blockHandle(page), menu = page.getByRole("menu");
+  const selected = () => page.evaluate(() => getSelection()!.toString());
+  await body.click();
+  await paste(page, { "text/plain": "", "text/html": "<p>one</p><p>two</p><p>three</p>" });
+  await body.getByText("three").click();
+  // 아래에서 위로 골라, 방향까지 돌아오는지 본다.
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect.poll(selected).toContain("two");
+  const before = await selected();
+  await handle.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(body).toBeFocused();
+  await expect.poll(selected).toBe(before);
+  // 같은 손잡이를 다시 눌러 닫아도 같다.
+  await body.getByText("two").hover();
+  await handle.click();
+  await expect(menu).toBeVisible();
+  await handle.click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(selected).toBe(before);
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect.poll(async () => (await selected()).length).toBeLessThan(before.length);
 });
 
 test("the unused block handle stays out of sight until the keyboard reaches it", async ({ page }) => {

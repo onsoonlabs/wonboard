@@ -1,21 +1,35 @@
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
 import type { Editor } from "@tiptap/core";
-import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Selection } from "@tiptap/pm/state";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import type { Locale } from "@wonboard/document";
 import { translator, type MessageKey } from "@wonboard/locales";
 import { Icon } from "./icons";
 import { deleteBlock, duplicateBlock, isBlockType, moveBlock, selectionHasFiles, topLevelBlocks, topLevelIndex, turnInto, turnIntoTypes } from "./blockActions";
 
+type OpenMenu = { index: number; doc: DocumentNode; selection: Selection; before: Selection };
+
+/** 맨 위층 블록의 첫 문단에서 글자가 시작하는 위치. 표나 구분선, 사진으로 시작하면 바꿀 문단이 없어 null이다.
+ * 인용 안의 목록처럼 두 겹 안쪽에 있을 때도 null이다. 거기서 바꾸면 고르지 않은 이웃까지 바깥 인용에서 빠져나온다. */
+function firstTextStart(editor: Editor, index: number) {
+  const top = editor.state.doc.child(index), list = ["bulletList", "orderedList"].includes(top.type.name);
+  const first = list ? top.firstChild?.firstChild : ["blockquote", "textBox"].includes(top.type.name) ? top.firstChild : top;
+  return first?.isTextblock ? topLevelBlocks(editor)[index].pos + 1 + (list ? 2 : first === top ? 0 : 1) : null;
+}
+
 /** 문단 왼쪽의 ⋮⋮ 손잡이. 끌어서 옮기고, 누르면 이 블록을 바꾸는 메뉴가 열린다.
  * 키보드로 들어오면 마우스가 마지막으로 지나간 블록이 아니라 커서가 있는 블록을 가리킨다. */
 export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: Locale; page: RefObject<HTMLDivElement | null> }) {
   const t = translator(locale);
   const [hover, setHover] = useState<{ index: number; top: number } | null>(null);
-  // 메뉴를 연 순간의 대상과 문서. 닫을 때까지 대상을 바꾸지 않고, 문서가 달라지면 메뉴를 닫는다.
-  const [opened, setOpened] = useState<{ index: number; doc: DocumentNode } | null>(null);
-  const menu = opened && editor.isEditable && opened.doc === editor.state.doc ? opened : null;
+  // 메뉴를 연 순간의 대상, 문서, 선택 영역. 닫을 때까지 대상을 바꾸지 않고, 문서나 선택 영역이 달라지면 메뉴를 닫는다.
+  const [opened, setOpened] = useState<OpenMenu | null>(null);
+  const isCurrent = (menu: OpenMenu) => editor.isEditable && menu.doc === editor.state.doc && menu.selection.eq(editor.state.selection);
+  const menu = opened && isCurrent(opened) ? opened : null;
   const close = () => setOpened(null);
+  const restore = (menu: OpenMenu) => { if (isCurrent(menu)) editor.view.dispatch(editor.state.tr.setSelection(menu.before)); };
+  /** 명령 없이 닫을 때는 열기 전의 선택 영역으로 돌아간다. */
+  const cancel = () => { if (menu) restore(menu); close(); };
   const menuRef = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pointer = useRef(false);
@@ -56,7 +70,7 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
     if (!menu) return;
     menuRef.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     const dismiss = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !menuRef.current?.parentElement?.contains(event.target)) close();
+      if (!(event.target instanceof Node) || !menuRef.current?.parentElement?.contains(event.target)) cancel();
     };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
@@ -67,8 +81,9 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
   const idle = !hover || hover.index >= blocks.length;
   const index = menu?.index ?? (idle ? 0 : hover.index);
   const block = blocks[index];
-  const textual = editor.state.doc.child(index).isTextblock || ["bulletList", "orderedList", "blockquote", "textBox"].includes(block.type);
+  const textual = firstTextStart(editor, index) !== null;
   function dragStart(event: DragEvent) {
+    close();
     const { view } = editor;
     const selection = NodeSelection.create(view.state.doc, block.pos);
     view.dispatch(view.state.tr.setSelection(selection));
@@ -84,43 +99,42 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
     view.dragging = { slice, move: true };
   }
   function act(action: () => unknown) {
-    if (menu && menu.doc === editor.state.doc) action();
+    if (menu && isCurrent(menu)) action();
     close();
     editor.view.focus();
   }
-  /** 메뉴가 보여 주는 서식과 바꿀 문단은 모두 선택 영역에서 온다. 그래서 여는 순간 한 문단으로 맞추고 그 뒤에는 옮기지 않는다. */
-  function openMenu(keyboard: boolean) {
-    const { state, view } = editor, { selection } = state;
-    const index = keyboard ? currentIndex() : hover!.index;
-    // 마우스는 가리킨 블록의 첫 글자 자리, 키보드는 커서가 있는 문단. 여러 문단을 골랐으면 시작 문단만 남긴다.
-    const at = !keyboard ? Math.min(topLevelBlocks(editor)[index].pos + 1, state.doc.content.size)
-      : selection instanceof TextSelection && selection.$from.sameParent(selection.$to) || selection instanceof NodeSelection && selection.node.isAtom ? null
-      : selection.from;
-    if (at !== null) view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at))));
-    if (keyboard) show(index);
-    setOpened({ index, doc: state.doc });
+  /** 옮기기·복제·삭제는 블록 전체에 하는 일이다. 커서가 그 블록 안에 있었으면 제자리에 둔다. */
+  function actOnBlock(action: () => unknown) {
+    act(() => { if (menu!.before.$from.index(0) === index) restore(menu!); action(); });
+  }
+  /** 메뉴가 보여 주는 서식과 바꿀 문단은 모두 선택 영역에서 온다. 마우스로 열든 키보드로 열든 맨 위층 블록의 첫 문단에 커서를 둔다. */
+  function openMenu(index: number) {
+    const { state, view } = editor, at = firstTextStart(editor, index);
+    if (at !== null) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
+    show(index);
+    setOpened({ index, doc: state.doc, selection: view.state.selection, before: state.selection });
   }
   return (
     <div className={idle ? "block-handle idle" : "block-handle"} style={{ top: idle ? 0 : hover.top }}
-      onBlur={event => { if (menu && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
+      onBlur={event => { if (menu && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) cancel(); }}>
       <button ref={button} type="button" draggable aria-label={t("blockHandle")} title={t("blockHandle")} aria-expanded={!!menu}
         onDragStart={dragStart} onDragEnd={() => { editor.view.dragging = null; pointer.current = false; }}
         onPointerDown={() => { pointer.current = true; }} onFocus={() => { if (!pointer.current && !menu) show(currentIndex()); }}
         onClick={event => {
           pointer.current = false;
-          if (menu) { close(); editor.view.focus(); return; }
+          if (menu) { cancel(); editor.view.focus(); return; }
           // Enter·Space로 누르면 커서가 있는 블록이 대상이다.
-          openMenu(event.detail === 0);
+          openMenu(event.detail === 0 ? currentIndex() : hover!.index);
         }}>
         <Icon name="grip" />
       </button>
       {menu ? (
         <div ref={menuRef} className="edit-menu block-menu" role="menu" aria-label={t("blockHandle")}
-          onKeyDown={e => { if (e.key === "Escape") { close(); editor.view.focus(); } }}>
-          <button type="button" role="menuitem" disabled={index === 0} onClick={() => act(() => moveBlock(editor, index, -1))}>{t("moveUp")}</button>
-          <button type="button" role="menuitem" disabled={index === blocks.length - 1} onClick={() => act(() => moveBlock(editor, index, 1))}>{t("moveDown")}</button>
-          <button type="button" role="menuitem" onClick={() => act(() => duplicateBlock(editor, index))}>{t("duplicate")}</button>
-          <button type="button" role="menuitem" onClick={() => act(() => deleteBlock(editor, index))}>{t("deleteBlock")}</button>
+          onKeyDown={e => { if (e.key === "Escape") { cancel(); editor.view.focus(); } }}>
+          <button type="button" role="menuitem" disabled={index === 0} onClick={() => actOnBlock(() => moveBlock(editor, index, -1))}>{t("moveUp")}</button>
+          <button type="button" role="menuitem" disabled={index === blocks.length - 1} onClick={() => actOnBlock(() => moveBlock(editor, index, 1))}>{t("moveDown")}</button>
+          <button type="button" role="menuitem" onClick={() => actOnBlock(() => duplicateBlock(editor, index))}>{t("duplicate")}</button>
+          <button type="button" role="menuitem" onClick={() => actOnBlock(() => deleteBlock(editor, index))}>{t("deleteBlock")}</button>
           {textual ? (
             <div role="group" aria-label={t("turnInto")}>
               <hr />

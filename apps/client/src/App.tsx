@@ -832,6 +832,8 @@ export default function App({
             content={draft.document.content}
             savedWith={() => inserting.current?.document ?? draft.document}
             defaultFont={draft.document.defaultFont}
+            styles={draft.document.styles}
+            onStylesChange={styles => writer.update({ styles })}
             title={content}
             locale={locale}
             documentLocale={draft.document.locale}

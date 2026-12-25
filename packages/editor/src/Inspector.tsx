@@ -17,6 +17,7 @@ export function Inspector({
   defaultFont,
   locale,
   onClose,
+  postStyles,
   attachments,
   attachmentCount = 0,
   initialTab = "block",
@@ -28,6 +29,7 @@ export function Inspector({
   defaultFont?: FontId;
   locale: Locale;
   onClose(): void;
+  postStyles?: ReactNode;
   attachments?: ReactNode;
   attachmentCount?: number;
   initialTab?: "block" | "attachments";
@@ -130,10 +132,13 @@ export function Inspector({
       {tab === "attachments" ? (
         attachments
       ) : tab === "post" ? (
-        <section>
-          <h2>{t("post")}</h2>
-          {postNotes.map(note => <p key={note}>{note}</p>)}
-        </section>
+        <fieldset disabled={!editor.isEditable || composing}>
+          {postStyles}
+          <section>
+            <h2>{t("post")}</h2>
+            {postNotes.map(note => <p key={note}>{note}</p>)}
+          </section>
+        </fieldset>
       ) : editor.isActive("video") ? (
         <section>
           <h2>{t("video")}</h2>

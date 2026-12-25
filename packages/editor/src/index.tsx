@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { Extension, type Editor as EditorType } from "@tiptap/core";
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -25,6 +25,7 @@ import { translator } from "@wonboard/locales";
 import { MediaContext, MediaNode } from "./MediaNode";
 import { FileNode } from "./FileNode";
 export { captureAttachmentSelection, insertAttachmentContent } from "./attachmentSelection";
+import { PostStyles } from "./PostStyles";
 import { Inspector } from "./Inspector";
 import { Icon } from "./icons";
 import { VideoNode } from "./VideoNode";
@@ -63,6 +64,8 @@ export interface WonboardEditorProps {
   /** 본문과 함께 저장할 글. 저장 한도를 셀 때 제목과 사진 정보를 본다. */
   savedWith?(): WriterDocument;
   defaultFont?: FontId;
+  styles?: WriterDocument["styles"];
+  onStylesChange?(styles?: WriterDocument["styles"]): void;
   title: string;
   autoFocusTitle?: boolean;
   locale: Locale;
@@ -542,6 +545,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
   useEffect(() => {
     if (slash !== null && slashText === null) setSlash(null);
   }, [slash, slashText]);
+  const postStyles = props.onStylesChange && <PostStyles styles={props.styles} locale={props.locale} onChange={props.onStylesChange} />;
   if (!editor) return <div className="editor-loading">{t("loading")}</div>;
   const slashRange =
     slash !== null && slashText !== null
@@ -619,7 +623,13 @@ export function WonboardEditor(props: WonboardEditorProps) {
               onCompositionStart={() => props.onComposition?.(true)}
               onCompositionEnd={() => props.onComposition?.(false)}
             />
-            <EditorContent editor={editor} />
+            <EditorContent editor={editor} style={{
+              "--wb-body-size": props.styles?.body?.fontSize && `${props.styles.body.fontSize}px`,
+              "--wb-body-spacing": props.styles?.body?.lineHeight,
+              "--wb-h1": props.styles?.heading1?.fontSize && `${props.styles.heading1.fontSize}px`,
+              "--wb-h2": props.styles?.heading2?.fontSize && `${props.styles.heading2.fontSize}px`,
+              "--wb-h3": props.styles?.heading3?.fontSize && `${props.styles.heading3.fontSize}px`,
+            } as CSSProperties} />
             <SelectionMenu editor={editor} locale={props.locale} composing={composing} onLink={openLink} />
             {editor.isEmpty && editor.isEditable ? (
               <button
@@ -633,7 +643,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
           </div>
         </main>
         {props.inspectorOpen ? (
-          <Inspector
+          <Inspector postStyles={postStyles}
             editor={editor}
             defaultFont={props.defaultFont}
             locale={props.locale}
@@ -648,7 +658,7 @@ export function WonboardEditor(props: WonboardEditorProps) {
         {toolPanel ? (
           <div ref={panelRef} tabIndex={-1} className="writing-panel" role="dialog" aria-label={t(toolPanel === "attachments" ? "attachments" : "selectionSettings")}
             onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setToolPanel(null); editor.commands.focus(); } }}>
-            <Inspector key={toolPanel} editor={editor} defaultFont={props.defaultFont} locale={props.locale} initialTab={toolPanel}
+            <Inspector postStyles={postStyles} key={toolPanel} editor={editor} defaultFont={props.defaultFont} locale={props.locale} initialTab={toolPanel}
               composing={composing} attachments={props.attachments} attachmentCount={props.attachmentCount}
               onLink={openLink} postNotes={props.postNotes}
               onClose={() => { setToolPanel(null); editor.commands.focus(); }} />

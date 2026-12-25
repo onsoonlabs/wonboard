@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { newDraft, validateDocument } from "@wonboard/document";
+import "fake-indexeddb/auto";
+import { duplicateDraft } from "../../apps/client/src/duplicateDraft";
+import { recoveredDraft } from "../../apps/client/src/trash";
+import { cacheRecovery, clearRecovery, listRecovery } from "../../apps/client/src/recoveryCache";
+import { exportBackup, importBackup, newDraft, validateDocument } from "@wonboard/document";
 
 it("accepts both limits and keeps fractional sizes on blocks and text", () => {
   const { document } = newDraft();
@@ -24,4 +28,18 @@ it("preserves unknown style fields for a future version", () => {
   for (const styles of [{ heading4: {} }, { heading2: { lineHeight: 2 } }, { body: { color: "#111111" } }]) {
     expect(() => validateDocument({ ...newDraft().document, styles })).toThrow("futureDocument");
   }
+});
+
+it("keeps every setting in duplicates, backups and recovery copies", async () => {
+  const draft = newDraft();
+  const styles = { body: { fontSize: 24, lineHeight: 1.75 },
+    heading1: { fontSize: 42 }, heading2: { fontSize: 32 }, heading3: { fontSize: 28 } };
+  draft.document.styles = styles;
+  expect(duplicateDraft(draft, "ko").document.styles).toEqual(styles);
+  expect(recoveredDraft(await importBackup(await exportBackup(draft))).document.styles).toEqual(styles);
+  await clearRecovery();
+  try {
+    await cacheRecovery(draft);
+    expect((await listRecovery())[0].draft.document.styles).toEqual(styles);
+  } finally { await clearRecovery(); }
 });

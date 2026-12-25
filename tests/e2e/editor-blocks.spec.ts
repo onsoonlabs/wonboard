@@ -321,6 +321,20 @@ test("closing the block menu without a command brings the selection back", async
   await expect.poll(async () => (await selected()).length).toBeLessThan(before.length);
 });
 
+test("closing the block menu without a command keeps bold turned on for the next letters", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), menu = page.getByRole("menu");
+  await body.click();
+  await page.keyboard.type("plain");
+  await page.keyboard.press("ControlOrMeta+b");
+  await blockHandle(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("bold");
+  await expect(body.locator("strong")).toHaveText("bold");
+});
+
 test("the unused block handle stays out of sight until the keyboard reaches it", async ({ page }) => {
   await page.goto("/");
   const handle = page.locator(".block-handle");

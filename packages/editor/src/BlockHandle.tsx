@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection, type Selection } from "@tiptap/pm/state";
-import type { Node as DocumentNode } from "@tiptap/pm/model";
+import type { Mark, Node as DocumentNode } from "@tiptap/pm/model";
 import type { Locale } from "@wonboard/document";
 import { translator, type MessageKey } from "@wonboard/locales";
 import { Icon } from "./icons";
 import { deleteBlock, duplicateBlock, isBlockType, moveBlock, selectionHasFiles, topLevelBlocks, topLevelIndex, turnInto, turnIntoTypes } from "./blockActions";
 
-type OpenMenu = { index: number; doc: DocumentNode; selection: Selection; before: Selection };
+type OpenMenu = { index: number; doc: DocumentNode; selection: Selection; before: Selection; marks: readonly Mark[] | null };
 
 /** 맨 위층 블록의 첫 문단에서 글자가 시작하는 위치. 표나 구분선, 사진으로 시작하면 바꿀 문단이 없어 null이다.
  * 인용 안의 목록처럼 두 겹 안쪽에 있을 때도 null이다. 거기서 바꾸면 고르지 않은 이웃까지 바깥 인용에서 빠져나온다. */
@@ -27,8 +27,8 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
   const isCurrent = (menu: OpenMenu) => editor.isEditable && menu.doc === editor.state.doc && menu.selection.eq(editor.state.selection);
   const menu = opened && isCurrent(opened) ? opened : null;
   const close = () => setOpened(null);
-  const restore = (menu: OpenMenu) => { if (isCurrent(menu)) editor.view.dispatch(editor.state.tr.setSelection(menu.before)); };
-  /** 명령 없이 닫을 때는 열기 전의 선택 영역으로 돌아간다. */
+  const restore = (menu: OpenMenu) => { if (isCurrent(menu)) editor.view.dispatch(editor.state.tr.setSelection(menu.before).setStoredMarks(menu.marks)); };
+  /** 명령 없이 닫을 때는 열기 전의 선택 영역과 켜 둔 글자 서식으로 돌아간다. */
   const cancel = () => { if (menu) restore(menu); close(); };
   const menuRef = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -112,7 +112,7 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
     const { state, view } = editor, at = firstTextStart(editor, index);
     if (at !== null) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
     show(index);
-    setOpened({ index, doc: state.doc, selection: view.state.selection, before: state.selection });
+    setOpened({ index, doc: state.doc, selection: view.state.selection, before: state.selection, marks: state.storedMarks });
   }
   return (
     <div className={idle ? "block-handle idle" : "block-handle"} style={{ top: idle ? 0 : hover.top }}

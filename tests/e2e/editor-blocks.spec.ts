@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
+import { exportBackup, newDraft, type ContentNode } from "@wonboard/document";
 import { syntheticPng } from "../helpers/sites-runtime";
-import { test, expect } from "./fixtures";
+import { test, expect, reloadAfterFonts } from "./fixtures";
 
 const bodyOf = (page: Page) => page.getByRole("textbox", { name: "Document body" });
 const settingsOf = (page: Page) => page.getByRole("complementary", { name: "Settings", exact: true });
@@ -333,6 +334,117 @@ test("closing the block menu without a command keeps bold turned on for the next
   await page.keyboard.press("Escape");
   await page.keyboard.type("bold");
   await expect(body.locator("strong")).toHaveText("bold");
+});
+
+const bodyShape = (page: Page) => bodyOf(page).evaluate(body => Array.from(body.children, node => `${node.tagName} ${node.textContent}`));
+async function importContent(page: Page, content: ContentNode[]) {
+  const draft = newDraft("en");
+  draft.document.content = { type: "doc", content };
+  await page.locator('input[accept=".zip,application/zip"]').setInputFiles({ name: "document.zip", mimeType: "application/zip",
+    buffer: Buffer.from(await (await exportBackup(draft)).arrayBuffer()) });
+  await expect(page.getByText("Backup restored as a new document.")).toBeVisible();
+}
+
+for (const command of ["Duplicate", "Delete", "Move block down", "Heading 2"]) for (const all of [false, true])
+  test(`typing after ${command} from the block menu keeps the ${all ? "whole selected document" : "selected paragraphs"}`, async ({ page }) => {
+    await page.goto("/");
+    const body = bodyOf(page);
+    await body.click();
+    await paste(page, { "text/plain": "", "text/html": "<p>one</p><p>two</p><p>three</p>" });
+    const before = await bodyShape(page);
+    // 셋째 문단에서 위로 골라 첫 문단이 대상이 되게 한다.
+    await body.getByText("three").click();
+    if (all) await page.keyboard.press("ControlOrMeta+a");
+    else for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowUp");
+    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toContain("two");
+    await blockHandle(page).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: command, exact: true }).press("Enter");
+    await expect.poll(() => bodyShape(page)).not.toEqual(before);
+    const after = await bodyShape(page);
+    await page.keyboard.type("X");
+    await expect(body).toContainText("X");
+    expect((await bodyShape(page)).map(text => text.replace("X", ""))).toEqual(after);
+  });
+
+for (const command of ["Duplicate", "Delete"]) for (const kind of ["divider", "photo"])
+  test(`${command} on a ${kind} leaves other text alone and is undone in one step`, async ({ page }) => {
+    await page.goto("/");
+    const body = bodyOf(page), block = body.locator(kind === "photo" ? ".wb-media" : "hr");
+    // 되돌리기는 0.5초 안에 이어진 일을 한 번으로 묶는다. 명령만 따로 되돌리게 띄운다.
+    const separate = () => page.waitForTimeout(600);
+    await body.click();
+    await page.keyboard.type("above");
+    if (kind === "photo") await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(syntheticPng) });
+    else await paste(page, { "text/plain": "", "text/html": "<hr><p>below</p>" });
+    await expect(block).toHaveCount(1);
+    // 다른 글까지 모두 고른 채 이 블록의 메뉴를 마우스로 연다.
+    await body.getByText("above").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toContain("above");
+    await separate();
+    const before = await bodyShape(page);
+    await block.hover();
+    await blockHandle(page).click();
+    await page.getByRole("menuitem", { name: command, exact: true }).press("Enter");
+    await expect(block).toHaveCount(command === "Delete" ? 0 : 2);
+    const after = await bodyShape(page);
+    await separate();
+    await page.keyboard.type("X");
+    await expect(body).toContainText("X");
+    expect((await bodyShape(page)).map(text => text.replace("X", ""))).toEqual(after);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => bodyShape(page)).toEqual(after);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => bodyShape(page)).toEqual(before);
+  });
+
+for (const [name, last] of Object.entries<ContentNode>({
+  heading: { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "end" }] },
+  quote: { type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "end" }] }] },
+  divider: { type: "horizontalRule" },
+})) test(`looking at the block menu does not change an imported document that ends with a ${name}`, async ({ page }) => {
+  await page.goto("/");
+  await importContent(page, [{ type: "paragraph", content: [{ type: "text", text: "start" }] }, last]);
+  await expect(page.getByRole("status").last()).toHaveText("Saved locally");
+  await reloadAfterFonts(page);
+  await expect(bodyOf(page)).toContainText("start");
+  const menu = page.getByRole("menu"), before = await bodyShape(page);
+  expect(before).toHaveLength(2);
+  for (const leave of ["Escape", "Shift+Tab"]) {
+    await blockHandle(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    expect(await bodyShape(page)).toEqual(before);
+    if (leave === "Escape") await page.keyboard.press("Escape");
+    else await page.getByRole("textbox", { name: "Add title" }).focus();
+    await expect(menu).toHaveCount(0);
+    expect(await bodyShape(page)).toEqual(before);
+  }
+  // 본문에 들어간 적 없는 글에서 바꿔도 실행 취소 한 번이면 처음 글자로 돌아온다.
+  await blockHandle(page).focus();
+  await page.keyboard.press("Enter");
+  await menu.getByRole("menuitem", { name: "Heading 3" }).press("Enter");
+  await expect(bodyOf(page).locator("h3")).toHaveText("start");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await bodyShape(page)).slice(0, 2)).toEqual(before);
+});
+
+test("converting the paragraph with the caret keeps the caret and the bold turned on there", async ({ page }) => {
+  await page.goto("/");
+  const body = bodyOf(page), menu = page.getByRole("menu");
+  await body.click();
+  await page.keyboard.type("plain");
+  await page.keyboard.press("ControlOrMeta+b");
+  for (const command of ["Heading 2", "Heading 2"]) {
+    await blockHandle(page).focus();
+    await page.keyboard.press("Enter");
+    await menu.getByRole("menuitem", { name: command }).press("Enter");
+    await expect(menu).toHaveCount(0);
+  }
+  await page.keyboard.type("bold");
+  await expect(body.locator("h2")).toHaveText("plainbold");
+  await expect(body.locator("h2 strong")).toHaveText("bold");
 });
 
 test("the unused block handle stays out of sight until the keyboard reaches it", async ({ page }) => {

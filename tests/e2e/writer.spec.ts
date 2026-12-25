@@ -164,6 +164,9 @@ test("a long title keeps every line visible after reopening and when the width c
   await page.goto("/");
   const title = page.getByRole("textbox", { name: "Add title" });
   const text = "여러 줄로 이어지는 아주 긴 제목을 다시 열어도 모든 줄이 보여야 합니다 ".repeat(4).trim();
+  // 폭이 바뀐 바로 그 순간에 높이를 고치면 브라우저가 ResizeObserver 오류를 낸다.
+  await page.addInitScript(() => { Object.assign(window, { failures: [] }); window.addEventListener("error", event => (window as any).failures.push(event.message)); });
+  await page.reload();
   const cut = () => title.evaluate(el => el.scrollHeight - el.clientHeight);
   await title.fill(text);
   await expect(page.getByRole("status").last()).toHaveText("Saved locally");
@@ -177,6 +180,7 @@ test("a long title keeps every line visible after reopening and when the width c
   await expect.poll(cut).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 1400, height: 900 });
   await expect.poll(async () => (await title.boundingBox())!.height).toBe(wide);
+  expect(await page.evaluate(() => (window as any).failures)).toEqual([]);
 });
 
 test("full-screen preview is left from the same top-right corner it was opened from, or with Escape", async ({ page }) => {

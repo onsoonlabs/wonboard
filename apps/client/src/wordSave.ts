@@ -1,4 +1,6 @@
 import {
+  headingSize,
+  variantSize,
   isVideo,
   textBoxDefaults,
   validateDocument,
@@ -51,7 +53,6 @@ const hex = (value: unknown) => typeof value === "string" && /^#[\da-f]{6}$/i.te
 /** 글꼴 이름. '기본 고딕'은 기기마다 다른 글꼴이라 워드에 흔한 한글 고딕 이름을 적는다. */
 const fontName = (id: unknown) => id === "system" ? "맑은 고딕" : writingFonts.find(font => font.id === id)?.name;
 const codeFont = fontName("mono")!;
-const variantSize = (variant: unknown) => variant === "display" ? 36 : variant === "annotation" ? 14 : undefined;
 
 /** 글자 서식. 문단이 정한 값 위에 글자의 서식이 덮인다. */
 type Look = { link?: boolean; font?: string; bold?: boolean; italic?: boolean; strike?: boolean; underline?: boolean; color?: string; size?: number; fill?: string };
@@ -118,11 +119,11 @@ type Context = {
   quote?: boolean; depth: number;
   /** 목록 항목의 번호. 항목은 늘 문단으로 시작하고(문서 검증), 그 첫 문단이 가져가며 비운다. */
   item?: { numbering: string };
-  align?: string; bold?: boolean;
+  align?: string; bold?: boolean; tableCell?: boolean;
 };
 /** 한 단계 더 들여 쓴 자리. 깊이 겹쳐도 글이 들어갈 너비(2인치)는 남긴다. */
 const deeper = (context: Context, step: number) => Math.max(context.indent, Math.min(context.indent + step, context.width - 2880));
-type Paragraph = { style?: string; keepNext?: boolean; border?: string; fill?: string; after?: number; align?: unknown };
+type Paragraph = { markSize?: number; lineHeight?: number; style?: string; keepNext?: boolean; border?: string; fill?: string; after?: number; align?: unknown };
 
 /** 워드 파일을 이루는 XML들과, 사진 ID → 파일 안의 경로. */
 export function toWordParts(document: WriterDocument): { files: Record<string, string>; pictures: Map<string, string> } {
@@ -148,13 +149,16 @@ export function toWordParts(document: WriterDocument): { files: Record<string, s
     if (context.item) context.item.numbering = "";
     const border = options.border ?? (context.quote ? edge("left", { size: 18, color: "111111", space: 12 }) : "");
     const after = options.after ?? context.tail ?? context.after;
+    const spacing = (after === paragraphGap ? "" : ` w:after="${after}"`)
+      + (options.lineHeight ? ` w:line="${Math.round(options.lineHeight * 240)}" w:lineRule="auto"` : "");
     const align = options.align ?? context.align;
     const props = (options.style ? `<w:pStyle w:val="${options.style}"/>` : "") + (options.keepNext ? "<w:keepNext/>" : "") + numbering
       + (border ? `<w:pBdr>${border}</w:pBdr>` : "")
       + (options.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${options.fill}"/>` : "")
-      + (after === paragraphGap ? "" : `<w:spacing w:after="${after}"/>`)
+      + (spacing ? `<w:spacing${spacing}/>` : "")
       + (context.indent || numbering ? `<w:ind w:left="${context.indent}"${numbering ? ` w:hanging="${hanging}"` : ""}/>` : "")
-      + (align === "center" || align === "right" ? `<w:jc w:val="${align}"/>` : "");
+      + (align === "center" || align === "right" ? `<w:jc w:val="${align}"/>` : "")
+      + (options.markSize ? runProps({ size: options.markSize }) : "");
     return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ""}${inner}</w:p>`;
   }
 
@@ -173,11 +177,16 @@ export function toWordParts(document: WriterDocument): { files: Record<string, s
   function block(node: ContentNode, context: Context): string[] {
     const attrs = node.attrs ?? {}, children = node.content ?? [];
     if (node.type === "paragraph" || node.type === "heading") {
-      const size = typeof attrs.fontSize === "number" ? attrs.fontSize : variantSize(attrs.variant);
+      const body = node.type === "paragraph" && !context.tableCell ? document.styles?.body : undefined;
+      const fallback = node.type === "heading" ? headingSize(document.styles, attrs.level) : body?.fontSize;
+      const size = typeof attrs.fontSize === "number" ? attrs.fontSize : variantSize(attrs.variant) ?? fallback;
       const base: Look = { bold: context.bold, color: hex(attrs.textColor), size: size ? halfPoints(size) : undefined, italic: attrs.variant === "subtitle" };
       const width = typeof attrs.borderWidth === "number" ? attrs.borderWidth : 0;
       const box: Border = { size: borderSize(width), color: base.color ?? "auto", space: Math.min(31, Math.round(Number(attrs.padding ?? 0) * 0.75)) };
       return [paragraph(context, {
+        // 글자가 없는 빈 줄도 문단 기호의 크기로 줄 높이를 정한다.
+        markSize: fallback ? base.size : undefined,
+        lineHeight: body?.lineHeight,
         style: node.type === "heading" ? `Heading${attrs.level === 2 ? 2 : attrs.level === 3 ? 3 : 1}` : undefined,
         border: width ? ["top", "left", "bottom", "right"].map(side => edge(side, box)).join("") : undefined,
         fill: attrs.gradient === "light" ? "F2F3F5" : attrs.gradient === "blue" ? "D7E8FE" : hex(attrs.backgroundColor),
@@ -248,7 +257,7 @@ export function toWordParts(document: WriterDocument): { files: Record<string, s
       const marginX = twips(10), marginY = twips(6);
       const rows = children.map(row => `<w:tr>${Array.from({ length: columns }, (_, index) => {
         const item = row.content?.[index], header = item?.type === "tableHeader";
-        const inside: Context = { indent: 0, width: Math.max(1, size - 2 * marginX), after: 0, depth: 0, align: String(item?.attrs?.align ?? ""), bold: header };
+        const inside: Context = { indent: 0, width: Math.max(1, size - 2 * marginX), after: 0, depth: 0, tableCell: true, align: String(item?.attrs?.align ?? ""), bold: header };
         return cell(size, header ? "F2F4F7" : undefined, cellBody(item ? blocks(item.content ?? [], inside) : []));
       }).join("")}</w:tr>`).join("");
       return [tableStart + tableProps({ size: 6, color: "C9CED6", space: 0 }, [marginY, marginX])

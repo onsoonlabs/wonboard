@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BoardFragment, PortableDocumentBody, withoutNodes, type TableImages } from "@wonboard/renderer";
 import { attachmentNodes, referencedFileIds, validateDocument, type ContentNode, type Locale, type WriterDocument } from "@wonboard/document";
 
-export function boardHtml(content: ContentNode, locale: Locale) {
-  return renderToStaticMarkup(<BoardFragment content={content} locale={locale} />);
+export function boardHtml(content: ContentNode, locale: Locale, styles?: WriterDocument["styles"]) {
+  return renderToStaticMarkup(<BoardFragment content={content} locale={locale} styles={styles} />);
 }
 
 export function exportHtml(document: WriterDocument, mediaUrls: Record<string, string>, tableImages?: TableImages) {

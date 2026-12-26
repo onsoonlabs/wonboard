@@ -568,9 +568,9 @@ export default function App({
         </button>
         <button onClick={() => setLibrary(true)}>Wonboard</button>
         <span className="beta-mark">{t("beta")}<span className="beta-version"> {appVersion}</span></span>
-        <button disabled={busy} onClick={() => void writer.create()}>
+        <button aria-label={t("newDocument")} disabled={busy} onClick={() => void writer.create()}>
           <Icon name="plus" />
-          {t("newDocument")}
+          <span className="new-document-label">{t("newDocument")}</span>
         </button>
         <span className="app-spacer" />
         {/* A read-only draft (a save conflict or an unsupported document) keeps its visible

@@ -752,6 +752,7 @@ button:not(.icon-button):hover:enabled {
   }
   .app-bar {
     gap: 0;
+    white-space: nowrap;
   }
   .modal-backdrop {
     padding: 12px;
@@ -770,6 +771,31 @@ button:not(.icon-button):hover:enabled {
   }
   .library-tools {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 480px) {
+  .app-bar:lang(en) .new-document-label {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .app-bar {
+    padding: 0 4px;
+  }
+  .app-bar button {
+    padding: 0 4px;
+  }
+  .app-bar select {
+    margin-left: 0;
+  }
+  .app-bar:lang(en) .beta-mark {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .save-tools:lang(en) .publish-button,
+  .save-tools:lang(en) .pc-save-button {
+    padding: 0 5px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

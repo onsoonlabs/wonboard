@@ -46,13 +46,17 @@ export function BlockHandle({ editor, locale, page }: { editor: Editor; locale: 
     if (!element || menu) return;
     let frame = 0;
     const track = (event: MouseEvent) => {
+      // 얇은 구분선보다 손잡이가 높다. 손잡이 위에서는 아래 문단으로 옮겨 가지 않는다.
+      if (event.target instanceof Node && button.current?.contains(event.target)) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         // 긴 글에서 모든 블록을 재지 않도록, 포인터 높이의 본문 위치에서 맨 위층 블록을 바로 찾는다.
         const { view } = editor, content = view.dom.getBoundingClientRect();
         const found = view.posAtCoords({ left: content.left + 1, top: Math.min(Math.max(event.clientY, content.top + 1), content.bottom - 1) });
         if (!found) return;
-        const index = Math.min(view.state.doc.resolve(found.pos).index(0), view.state.doc.childCount - 1);
+        // Firefox에서 구분선 위의 커서 위치(pos)는 다음 문단일 수 있다. 포인터가 닿은 노드를 우선한다.
+        const pos = found.inside >= 0 ? found.inside : found.pos;
+        const index = Math.min(view.state.doc.resolve(pos).index(0), view.state.doc.childCount - 1);
         show(index);
       });
     };

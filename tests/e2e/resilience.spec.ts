@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, startTitleComposition } from "./fixtures";
 import { readFile, writeFile } from "node:fs/promises";
 import {
   strFromU8,
@@ -189,21 +189,7 @@ test("simulated IME composition postpones saving until composition ends (not rea
   const title = page.getByRole("textbox", { name: "Add title" });
   await title.fill("original");
   await expect(page.getByRole("status").last()).toHaveText("Saved locally");
-  await title.dispatchEvent("compositionstart");
-  await title.evaluate((element) => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(element, "조합 중 한글");
-    element.dispatchEvent(
-      new InputEvent("input", {
-        bubbles: true,
-        inputType: "insertCompositionText",
-        data: "조합 중 한글",
-        isComposing: true,
-      }),
-    );
-  });
+  await startTitleComposition(title, "조합 중 한글");
   await page.waitForTimeout(550);
   await expect(page.getByRole("status").last()).toHaveText("Unsaved changes");
   await title.dispatchEvent("compositionend");

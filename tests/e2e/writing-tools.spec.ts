@@ -211,7 +211,10 @@ test("a paste too large to save is refused with a reason, and the text before it
   await editor.evaluate(node => {
     const data = new DataTransfer(), title = "가".repeat(3000);
     data.setData("text/html", Array.from({ length: 3700 }, () => `<p><a href="https://example.org/" title="${title}">가나</a></p>`).join(""));
-    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    // Firefox는 생성자에 전달한 clipboardData를 빈 값으로 바꾼다.
+    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    node.dispatchEvent(event);
   });
   const notice = page.getByRole("status").filter({ hasText: "too large to save" });
   await expect(notice).toBeVisible();

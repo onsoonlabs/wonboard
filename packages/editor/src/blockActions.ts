@@ -51,7 +51,9 @@ export function turnInto(editor: Editor, type: TurnIntoType, target?: { start: n
   const { selection, storedMarks } = editor.state;
   const inside = selection instanceof TextSelection && selection.empty && selection.$from.start() === target?.start;
   // 커서를 옮기는 일과 바꾸는 일을 한 번에 해서 실행 취소도 한 번이다.
-  const chain = editor.chain().focus();
+  // WebKit에서 먼저 초점을 주면 끝에 빈 문단이 붙어 진행 중인 트랜잭션이 무효가 된다.
+  // 블록 메뉴는 명령이 끝난 뒤 BlockHandle.act가 본문에 초점을 돌려준다.
+  const chain = target ? editor.chain() : editor.chain().focus();
   if (target && !inside) chain.command(({ tr }) => { tr.setSelection(TextSelection.create(tr.doc, target.start)); return true; });
   if (target ? isBlockTypeAt(target.path, type) : isBlockType(editor, type)) { if (target && !inside) chain.run(); return; }
   if (type === "paragraph") chain.clearNodes().run();
@@ -180,5 +182,5 @@ export function duplicateBlock(editor: Editor, index: number) {
 export function deleteBlock(editor: Editor, index: number) {
   const block = topLevelBlocks(editor)[index];
   if (!block) return;
-  editor.chain().focus().deleteRange({ from: block.pos, to: block.pos + block.size }).run();
+  editor.commands.deleteRange({ from: block.pos, to: block.pos + block.size });
 }

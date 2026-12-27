@@ -1,4 +1,4 @@
-import { test as base, expect, type Page, type Request } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test";
 import { loadEnv } from "vite";
 import { baseURL } from "./server.ts";
 
@@ -8,6 +8,19 @@ export const account = {
   password: config.WONBOARD_LOGIN_PASSWORD,
 };
 export const authHeaders = { Origin: baseURL };
+
+// Firefox의 fill은 자체 조합을 시작하고 끝낸다. 시험에서 compositionend를 보낼 때까지 조합 중인 입력만 흉내 낸다.
+export async function startTitleComposition(title: Locator, text: string) {
+  await title.focus();
+  await title.dispatchEvent("compositionstart");
+  await title.evaluate((element, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
+    element.dispatchEvent(new InputEvent("input", {
+      bubbles: true, inputType: "insertCompositionText", data: value, isComposing: true,
+    }));
+  }, text);
+}
+
 // 페이지마다 아직 끝나지 않은 글꼴 요청(#74). reloadAfterFonts가 이것이 비기를 기다린다.
 const pendingFonts = new WeakMap<Page, Set<Request>>();
 const isFontRequest = (request: Request) => request.resourceType() === "font" || /\.(woff2?|ttf|otf)(\?|$)/i.test(request.url());

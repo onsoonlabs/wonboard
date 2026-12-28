@@ -300,6 +300,7 @@
 }
 .post-style-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
@@ -310,6 +311,10 @@
   align-items: center;
   flex: 1;
   margin: 0;
+}
+.post-style-row [role="alert"] {
+  flex-basis: 100%;
+  color: #b32d2e;
 }
 .post-style-row input {
   min-width: 0;

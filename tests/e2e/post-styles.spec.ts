@@ -133,6 +133,8 @@ test("typing 120 never applies or saves the intermediate 12", async ({ page }, i
 
   await size.selectText();
   await size.pressSequentially("120");
+  await expect(size).toHaveValue("120");
+  await expect(body).toHaveCSS("font-size", "24px");
   await size.blur();
   await expect(body).toHaveCSS("font-size", "24px");
   await expect(size).toHaveValue("24");
@@ -147,6 +149,7 @@ test("typing 120 never applies or saves the intermediate 12", async ({ page }, i
     const box = (await alert.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await alert.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.screenshot({ path: info.outputPath(`range-320-${locale}.png`) });
   }
@@ -165,7 +168,10 @@ test("post styles commit on Enter, blur and each arrow step, with feedback for i
   const [size, spacing] = await page.locator(".post-styles input").all();
   const body = page.locator(".tiptap > p").first();
   const alert = page.locator(".post-styles").getByRole("alert");
-  await size.fill("24");
+  await size.press("e");
+  await size.blur();
+  await expect(alert).toBeVisible();
+  await size.pressSequentially("24");
   await size.blur();
   await spacing.fill("1.5");
   await spacing.press("Enter");
@@ -179,11 +185,15 @@ test("post styles commit on Enter, blur and each arrow step, with feedback for i
   await expect(body).toHaveCSS("line-height", "36px");
   await spacing.blur();
   await expect(body).toHaveCSS("line-height", "48px");
+  await spacing.press("ArrowUp");
+  await expect(body).toHaveCSS("line-height", "72px");
+  await spacing.press("ArrowDown");
+  await expect(body).toHaveCSS("line-height", "48px");
   await size.press("ArrowUp");
   await expect(body).toHaveCSS("font-size", "25px");
   await size.press("ArrowDown");
   await expect(body).toHaveCSS("font-size", "24px");
-  for (const invalid of ["18.5", "e"]) {
+  for (const invalid of ["18.5", "e", "12x"]) {
     await size.selectText();
     await size.pressSequentially(invalid);
     await size.press("Enter");

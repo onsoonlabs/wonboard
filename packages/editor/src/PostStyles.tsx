@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState, type SyntheticEvent } from "react";
 import type { DocumentStyles, Locale } from "@wonboard/document";
 import { translator } from "@wonboard/locales";
 
@@ -6,22 +6,59 @@ function StyleInput({ label, value, lineHeight = false, locale, change }: {
   label: string; value?: number; lineHeight?: boolean; locale: Locale; change(value?: number): void;
 }) {
   const t = translator(locale);
-  // 한 자리씩 쓰는 동안에는 범위 밖의 중간값을 입력칸에만 둔다.
+  const errorId = useId();
   const [editing, setEditing] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  // 숫자 칸의 화살표는 브라우저마다 inputType이 달라 누르는 동안만 바로 적용한다.
+  const stepping = useRef(false);
+
+  // Chromium과 WebKit은 '12x'의 x를 input 전에 버려 유효한 12만 남긴다.
+  function checkText(text: string, event: SyntheticEvent) {
+    if (/[^0-9eE+.,-]/.test(text)) {
+      event.preventDefault();
+      setEditing(undefined);
+      setInvalid(true);
+    }
+  }
+
+  function commit(input: HTMLInputElement) {
+    setEditing(undefined);
+    setInvalid(!input.validity.valid);
+    // 'e' 같은 미완성 숫자는 value가 이미 빈 문자열이어도 화면에 남는다.
+    if (input.validity.badInput) input.value = "";
+    else if (input.validity.valid && input.value !== "" && input.valueAsNumber !== value) change(input.valueAsNumber);
+  }
+
   return <div className="post-style-row">
     <label>{label}
       <input type="number" min={lineHeight ? 1 : 12} max={lineHeight ? 3 : 96} step={lineHeight ? "any" : 1}
         inputMode={lineHeight ? "decimal" : "numeric"} placeholder={t("default")} value={editing ?? value ?? ""}
-        onChange={event => {
-          const input = event.currentTarget;
-          setEditing(input.value);
-          if (input.validity.valid && input.value !== "") change(input.valueAsNumber);
+        aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+        onMouseDown={event => { stepping.current = event.button === 0; }}
+        onMouseUp={() => { stepping.current = false; }}
+        onKeyDown={event => {
+          stepping.current = event.key === "ArrowUp" || event.key === "ArrowDown";
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) checkText(event.key, event);
         }}
-        onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
-        onBlur={() => setEditing(undefined)} />
+        onKeyUp={() => { stepping.current = false; }}
+        onPaste={event => checkText(event.clipboardData.getData("text").trim(), event)}
+        onInput={event => {
+          if (stepping.current) commit(event.currentTarget);
+          else {
+            setInvalid(false);
+            setEditing(event.currentTarget.value);
+          }
+        }}
+        onBlur={event => {
+          stepping.current = false;
+          if (editing !== undefined) commit(event.currentTarget);
+        }} />
     </label>
-    <button type="button" aria-label={t("resetPostStyle", { label })} disabled={value === undefined}
-      onClick={() => change()}>{t("default")}</button>
+    <button type="button" aria-label={t("resetPostStyle", { label })} disabled={value === undefined && editing === undefined}
+      onClick={() => { setInvalid(false); change(); }}>{t("default")}</button>
+    {invalid && <p id={errorId} role="alert">{t(lineHeight ? "postSpacingError" : "postSizeError")}</p>}
   </div>;
 }
 

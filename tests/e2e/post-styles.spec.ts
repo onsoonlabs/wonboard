@@ -206,3 +206,30 @@ test("post styles commit on Enter, blur and each arrow step, with feedback for i
   await expect(alert).toHaveCount(0);
   await expect(body).toHaveCSS("font-size", "24px");
 });
+
+test("a rejected character invalidates the whole edit, including later digits", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  const spacing = page.getByLabel("Line spacing", { exact: true });
+  await spacing.fill("2");
+  await spacing.press("Enter");
+  await spacing.selectText();
+  await spacing.pressSequentially("1x.5");
+  await spacing.press("Enter");
+  await expect(spacing).toHaveValue("2");
+  await expect(spacing).toHaveAccessibleDescription("Enter a number from 1 to 3.");
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+});
+
+test("showing a size error preserves the first click on a lower reset button", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Post", exact: true }).click();
+  const [size, , heading] = await page.locator(".post-styles input").all();
+  await heading.fill("40");
+  await heading.press("Enter");
+  await size.pressSequentially("120");
+  await page.getByRole("button", { name: "Reset Heading 1 (px) to default" }).click();
+  await expect(heading).toHaveValue("");
+  await expect(size).toHaveAccessibleDescription("Enter a whole number from 12 to 96.");
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+});

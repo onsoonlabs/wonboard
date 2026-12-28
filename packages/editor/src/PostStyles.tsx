@@ -13,20 +13,24 @@ function StyleInput({ label, value, lineHeight = false, locale, change }: {
   const stepping = useRef(false);
 
   // Chromium과 WebKit은 '12x'의 x를 input 전에 버려 유효한 12만 남긴다.
+  // 뒤에 숫자를 더 쳐도 같은 편집이므로, 칸을 비우거나 확정할 때까지 기억한다.
+  const rejected = useRef(false);
   function checkText(text: string, event: SyntheticEvent) {
     if (/[^0-9eE+.,-]/.test(text)) {
       event.preventDefault();
-      setEditing(undefined);
-      setInvalid(true);
+      rejected.current = true;
+      setInvalid(false);
     }
   }
 
   function commit(input: HTMLInputElement) {
+    const valid = !rejected.current && input.validity.valid;
+    rejected.current = false;
     setEditing(undefined);
-    setInvalid(!input.validity.valid);
+    setInvalid(!valid);
     // 'e' 같은 미완성 숫자는 value가 이미 빈 문자열이어도 화면에 남는다.
     if (input.validity.badInput) input.value = "";
-    else if (input.validity.valid && input.value !== "" && input.valueAsNumber !== value) change(input.valueAsNumber);
+    else if (valid && input.value !== "" && input.valueAsNumber !== value) change(input.valueAsNumber);
   }
 
   return <div className="post-style-row">
@@ -45,15 +49,17 @@ function StyleInput({ label, value, lineHeight = false, locale, change }: {
         onKeyUp={() => { stepping.current = false; }}
         onPaste={event => checkText(event.clipboardData.getData("text").trim(), event)}
         onInput={event => {
-          if (stepping.current) commit(event.currentTarget);
+          const input = event.currentTarget;
+          if (stepping.current || (input.value === "" && !input.validity.badInput)) rejected.current = false;
+          if (stepping.current) commit(input);
           else {
             setInvalid(false);
-            setEditing(event.currentTarget.value);
+            setEditing(input.value);
           }
         }}
         onBlur={event => {
           stepping.current = false;
-          if (editing !== undefined) commit(event.currentTarget);
+          if (editing !== undefined || rejected.current) commit(event.currentTarget);
         }} />
     </label>
     <button type="button" aria-label={t("resetPostStyle", { label })} disabled={value === undefined && editing === undefined}

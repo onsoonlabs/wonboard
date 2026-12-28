@@ -299,17 +299,24 @@
   line-height: 20px;
 }
 .post-style-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* 초점이 옮겨질 때 안내가 생겨도 누르던 단추가 밀리지 않게 한다. */
+  grid-template-rows: auto minmax(20px, auto);
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 2px 8px;
+  margin-top: 4px;
 }
+.post-style-row:first-of-type { margin-top: 12px; }
 .wb-inspector .post-style-row label {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 76px;
   align-items: center;
-  flex: 1;
   margin: 0;
+}
+.post-style-row [role="alert"] {
+  grid-column: 1 / -1;
+  color: #b32d2e;
 }
 .post-style-row input {
   min-width: 0;

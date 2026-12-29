@@ -181,3 +181,25 @@ test("post settings describe extension storage and copying to a board", async ({
   await expect(post).toContainText("copy the text and photos in order");
   await expect(post).not.toContainText("image store");
 });
+
+test("photo width feedback fits the 320px panel in both languages", async ({ extension: { context, id } }, info) => {
+  const page = await openEditor(context, id, "?view=panel", 320);
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 160 } });
+  await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer });
+  await page.locator(".tiptap .wb-media img").click();
+  const width = page.getByLabel("Width (px)");
+  if (!(await width.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await width.selectText();
+  await width.pressSequentially("20");
+  await width.blur();
+  const alert = page.locator(".image-controls").getByRole("alert");
+  for (const locale of ["en", "ko"]) {
+    await page.locator(".app-bar").getByRole("combobox").selectOption(locale);
+    await expect(alert).toHaveText(locale === "ko" ? "40~8000 사이의 정수를 입력하세요." : "Enter a whole number from 40 to 8000.");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    expect(await alert.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: info.outputPath(`width-320-${locale}.png`) });
+  }
+});

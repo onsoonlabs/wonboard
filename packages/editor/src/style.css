@@ -314,6 +314,12 @@
   align-items: center;
   margin: 0;
 }
+.image-width {
+  display: grid;
+  grid-template-rows: auto minmax(20px, auto);
+}
+.wb-inspector .image-width label { margin-bottom: 2px; }
+.image-width [role="alert"],
 .post-style-row [role="alert"] {
   grid-column: 1 / -1;
   color: #b32d2e;

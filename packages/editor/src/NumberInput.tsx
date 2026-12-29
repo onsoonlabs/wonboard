@@ -1,13 +1,16 @@
-import { useId, useRef, useState, type SyntheticEvent } from "react";
+import { useId, useImperativeHandle, useRef, useState, type Ref, type SyntheticEvent } from "react";
 
-export function NumberInput({ label, value, min, max, step = 1, error, change, reset }: {
+export type NumberInputHandle = { discard(): void };
+
+export function NumberInput({ ref, label, value, min, max, step = 1, error, change, reset }: {
+  ref?: Ref<NumberInputHandle>;
   label: string;
   value?: number;
   min: number;
   max: number;
   step?: 1 | "any";
   error: string;
-  change(value: number): void;
+  change(value: number, source: "step" | "typing"): void;
   reset?: { label: string; text: string; run(): void };
 }) {
   const errorId = useId();
@@ -19,6 +22,14 @@ export function NumberInput({ label, value, min, max, step = 1, error, change, r
   // Chromium과 WebKit은 '12x'의 x를 input 전에 버려 유효한 12만 남긴다.
   // 뒤에 숫자를 더 쳐도 같은 편집이므로, 칸을 비우거나 확정할 때까지 기억한다.
   const rejected = useRef(false);
+  useImperativeHandle(ref, () => ({
+    discard() {
+      rejected.current = false;
+      setEditing(undefined);
+      setInvalid(false);
+    },
+  }), []);
+
   function checkText(text: string, event: SyntheticEvent) {
     if (/[^0-9eE+.,-]/.test(text)) {
       event.preventDefault();
@@ -34,7 +45,7 @@ export function NumberInput({ label, value, min, max, step = 1, error, change, r
     setInvalid(!valid);
     // 'e' 같은 미완성 숫자는 value가 이미 빈 문자열이어도 화면에 남는다.
     if (input.validity.badInput) input.value = "";
-    else if (valid && input.value !== "") change(input.valueAsNumber);
+    else if (valid && input.value !== "") change(input.valueAsNumber, stepping.current ? "step" : "typing");
   }
 
   return <>

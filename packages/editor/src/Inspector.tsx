@@ -9,7 +9,7 @@ import { limits, textBoxColors, textBoxDefaults, type Locale, type FontId } from
 export const capAttributeText = (value: string) =>
   value.slice(0, limits.attributeText);
 import { translator, type MessageKey } from "@wonboard/locales";
-import { NumberInput } from "./NumberInput";
+import { NumberInput, type NumberInputHandle } from "./NumberInput";
 import { Icon } from "./icons";
 import { WritingToolbar } from "./WritingToolbar";
 import { applyVariant, currentVariant, hasTextSelection, unwrapTextBox, variants } from "./blockActions";
@@ -19,13 +19,17 @@ function ImageWidth({ editor, locale, width }: { editor: Editor; locale: Locale;
   // 같은 사진을 복사해도 mediaId는 같다. blur보다 먼저 선택이 바뀔 수 있어
   // 초점을 받았을 때의 위치를 문서 변경에 맞춰 옮기고, 삭제되면 버린다.
   const target = useRef<number | null>(null);
+  const field = useRef<NumberInputHandle>(null);
   const [editingAt, setEditingAt] = useState<number>();
   useEffect(() => {
     function track({ transaction, appendedTransactions }: EditorEvents["transaction"]) {
       for (const tr of [transaction, ...appendedTransactions]) {
         if (target.current === null) return;
         const mapped = tr.mapping.mapResult(target.current);
+        // 끌기도 기존 노드를 지우고 새 노드를 넣는다. 두 경우 모두
+        // 치던 값은 버리고, 초점이 남아 있으면 다음 입력부터 다시 추적한다.
         target.current = mapped.deleted ? null : mapped.pos;
+        if (mapped.deleted) field.current?.discard();
       }
     }
     // 너비가 바뀌면 아래 사진이 마우스에서 벗어난다. 놓을 때 좌표를
@@ -48,20 +52,25 @@ function ImageWidth({ editor, locale, width }: { editor: Editor; locale: Locale;
     };
   }, [editor]);
 
-  function change(next: number) {
+  function change(next: number, source: "step" | "typing") {
     const pos = target.current;
     if (pos === null) return;
     const node = editor.state.doc.nodeAt(pos);
     if (node?.type.name !== "media" || node.attrs.width === next) return;
-    editor.view.dispatch(closeHistory(editor.state.tr).setNodeAttribute(pos, "width", next));
+    const tr = editor.state.tr;
+    // setNodeAttribute는 변경 범위가 비어 연속된 화살표를 한 번에 되돌릴 수 없다.
+    if (source === "step") tr.setNodeMarkup(pos, undefined, { ...node.attrs, width: next });
+    else closeHistory(tr).setNodeAttribute(pos, "width", next);
+    editor.view.dispatch(tr);
   }
 
   // 편집 도중에는 칸을 유지하고, 다른 사진으로 넘어가면 이전 오류도 지운다.
   const pos = editor.state.selection.from;
   return <div className="image-width"
     onFocus={() => { target.current = pos; setEditingAt(pos); }}
+    onInputCapture={() => { target.current ??= editor.state.selection.from; }}
     onBlur={() => { target.current = null; setEditingAt(undefined); }}>
-    <NumberInput key={editingAt ?? pos} label={t("width")} value={width} min={40} max={8000}
+    <NumberInput ref={field} key={editingAt ?? pos} label={t("width")} value={width} min={40} max={8000}
       error={t("imageWidthError")} change={change} />
   </div>;
 }

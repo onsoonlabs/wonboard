@@ -119,3 +119,39 @@ test("a width error preserves the first click on the caption field", async ({ pa
   await page.getByRole("tab", { name: "Post", exact: true }).click();
   await expect(page.locator(".post-styles")).toBeVisible();
 });
+
+test("dragging replaces a pending width and keeps the field ready for arrows and typing", async ({ page }) => {
+  const errors = collectPageErrors(page);
+  const { type, width, widths } = await photos(page);
+  await type("800");
+  const box = (await page.locator(".resize-handle").boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 80, y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(widths).toEqual(["240px"]);
+  await expect(width).toHaveValue("240");
+  await expect(width).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(widths).toEqual(["241px"]);
+  await expect(width).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("500");
+  await page.keyboard.press("Enter");
+  await expect.poll(widths).toEqual(["500px"]);
+  expect(errors).toEqual([]);
+});
+
+test("one undo restores the width after holding ArrowUp", async ({ page }) => {
+  const { width, widths } = await photos(page);
+  // 사진 삽입은 ProseMirror의 연속 편집 시간(500ms) 밖에 둔다.
+  await page.waitForTimeout(600);
+  await width.focus();
+  for (let i = 0; i < 130; i++) await page.keyboard.down("ArrowUp");
+  await page.keyboard.up("ArrowUp");
+  await expect.poll(widths).toEqual(["450px"]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(widths).toEqual(["320px"]);
+});

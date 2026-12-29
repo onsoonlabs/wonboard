@@ -141,17 +141,19 @@ test("dragging replaces a pending width and keeps the field ready for arrows and
   await page.keyboard.type("500");
   await page.keyboard.press("Enter");
   await expect.poll(widths).toEqual(["500px"]);
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
   expect(errors).toEqual([]);
 });
 
 test("one undo restores the width after holding ArrowUp", async ({ page }) => {
   const { width, widths } = await photos(page);
-  // 사진 삽입은 ProseMirror의 연속 편집 시간(500ms) 밖에 둔다.
-  await page.waitForTimeout(600);
+  // 삽입과 500ms 이상 띄우고, 실행기 지연이 키 반복을 두 기록으로 가르지 않게 한다.
+  await page.clock.setFixedTime(Date.now() + 600);
   await width.focus();
   for (let i = 0; i < 130; i++) await page.keyboard.down("ArrowUp");
   await page.keyboard.up("ArrowUp");
   await expect.poll(widths).toEqual(["450px"]);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(widths).toEqual(["320px"]);
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
 });

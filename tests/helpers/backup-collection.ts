@@ -89,7 +89,8 @@ export async function collectionRoundTrip(page: Page, testInfo: TestInfo, mode: 
       const url = "/apps/client/src/storage.ts";
       const { openStorage } = await import(url), db = await openStorage();
       await new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction("drafts", "readwrite");
+        const transaction = db.transaction(["drafts", "binaries"], "readwrite");
+        transaction.objectStore("binaries").clear();
         transaction.objectStore("drafts").clear();
         transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
       });

@@ -267,3 +267,156 @@ test("resize a split ZIP, keep small photos and preserve the saved writing and b
   await share.click();
   await expect(size.locator("option:checked")).toHaveText("1280 px long edge");
 });
+
+async function trip(page: Page) {
+  await page.getByRole("textbox", { name: "Add title" }).fill("Island walk");
+  const editor = page.locator(".tiptap");
+  await editor.fill("Morning ferry");
+  const images = await page.evaluate(() => Array.from({ length: 5 }, (_, i) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 160 + i, height: 120 });
+    const ctx = canvas.getContext("2d")!;
+    const gradient = ctx.createLinearGradient(0, 0, 160, 120);
+    gradient.addColorStop(0, "#f7f8db"); gradient.addColorStop(1, "#6cc4b0");
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 160 + i, 120);
+    ctx.fillStyle = "#144d47"; ctx.font = "bold 36px sans-serif"; ctx.fillText(String(i + 1), 16, 48);
+    return canvas.toDataURL().split(",")[1];
+  }));
+  for (const [i, image] of images.entries()) {
+    await editor.press("Control+End");
+    await page.locator('input[type=file][accept="image/png,image/jpeg"]').setInputFiles({
+      name: `island-${i}.png`, mimeType: "image/png", buffer: Buffer.from(image, "base64"),
+    });
+    await expect(editor.locator("img")).toHaveCount(i + 1);
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(`Stop ${i + 1}`);
+  }
+  await expect(page.locator(".save-state")).toHaveText("Saved locally");
+}
+
+test("Next copies each of twelve items once, resumes after reload and resets", async ({ extension: { context, id, allowed } }) => {
+  const page = await openEditor(context, id, "?view=panel", 320);
+  await trip(page);
+  const share = page.getByRole("button", { name: "Share", exact: true });
+  const dialog = page.locator(".board-dialog"), bar = dialog.locator(".board-progress");
+  const next = bar.getByRole("button"), rows = dialog.getByRole("listitem");
+  const close = dialog.getByRole("button", { name: "Close" });
+  const paste = await openBoard(context, allowed);
+  await page.bringToFront();
+  await share.click();
+  await expect(rows).toHaveCount(12);
+  await expect(next).toHaveText("Next: title");
+  for (let i = 0; i < 12; i++) {
+    if (i === 5) {
+      await close.click();
+      await share.click();
+      await expect(bar).toContainText("5 of 12 copied");
+      await close.click();
+      await page.reload();
+      await share.click();
+      await expect(next).toHaveText("Next: text 6");
+      await expect(bar).toContainText("5 of 12 copied");
+      await expect(rows.nth(i)).toBeInViewport({ ratio: 1 });
+      await expect(rows.nth(i - 1).locator(".board-done")).toHaveText("Copied");
+    }
+    if (i === 0) await next.dblclick();
+    else if (i === 1) {
+      await next.focus();
+      await page.keyboard.down("Enter");
+      await expect(bar).toContainText("2 of 12 copied");
+      await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+    } else await next.press("Enter");
+    await expect(bar).toContainText(`${i + 1} of 12 copied`);
+    if (i < 11) await expect(next).toBeFocused();
+    const board = await paste();
+    if (i > 0 && i % 2 === 0) {
+      await expect.poll(() => board.locator("img").evaluateAll(nodes => (nodes[0] as HTMLImageElement)?.naturalWidth)).toBe(159 + i / 2);
+    } else {
+      await expect(board).toHaveText(i === 0 ? "Island walk" : i === 1 ? "Morning ferry" : `Stop ${(i - 1) / 2}`);
+      if (i > 0) await expect(board.locator("p").filter({ hasText: /Morning ferry|Stop/ })).toHaveCount(1);
+    }
+    await page.bringToFront();
+  }
+  await expect(bar).toContainText("All copied.");
+  await dialog.getByRole("button", { name: "Start over" }).click();
+  await expect(bar).toContainText("0 of 12 copied");
+  await close.click();
+  await share.click();
+  await expect(next).toHaveText("Next: title");
+});
+
+for (const locale of ["ko", "en"]) {
+  test(`progress and active row fit a narrow panel in ${locale}`, async ({ extension: { context, id } }, info) => {
+    const page = await openEditor(context, id, "?view=panel", 320);
+    await trip(page);
+    await page.locator(".app-bar").getByRole("combobox").selectOption(locale);
+    await page.locator(".publish-button").click();
+    const dialog = page.locator(".board-dialog"), bar = dialog.locator(".board-progress");
+    const next = bar.getByRole("button");
+    for (let i = 0; i < 12; i++) {
+      await next.press("Enter");
+      await expect(dialog.getByRole("listitem").nth(i).getByRole("status")).toHaveText(locale === "ko" ? "복사했어요." : "Copied.");
+      if (i !== 4 && i !== 11) continue;
+      for (const width of [320, 360, 420]) {
+        await page.setViewportSize({ width, height: 860 });
+        expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        expect(await bar.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await expect(bar).toBeInViewport({ ratio: 1 });
+        if (i === 4) {
+          const row = dialog.locator('[aria-current="step"]');
+          const rect = (await bar.boundingBox())!;
+          expect((await row.boundingBox())!.y).toBeGreaterThanOrEqual(rect.y + rect.height);
+          await expect(row).toBeInViewport({ ratio: 1 });
+        }
+        if (width !== 360) await page.screenshot({ path: info.outputPath(`progress-${locale}-${width}-${i+1}.png`) });
+      }
+      await page.setViewportSize({ width: 320, height: 860 });
+    }
+  });
+}
+
+test("progress follows successful actions and survives reversible changes", async ({ extension: { context, id } }) => {
+  const page = await openEditor(context, id, "?view=panel", 360);
+  await trip(page);
+  const title = page.getByRole("textbox", { name: "Add title" });
+  const share = page.getByRole("button", { name: "Share", exact: true });
+  const dialog = page.locator(".board-dialog"), bar = dialog.locator(".board-progress");
+  const close = dialog.getByRole("button", { name: "Close" });
+  const limit = dialog.getByRole("spinbutton"), next = bar.getByRole("button");
+  const rows = dialog.getByRole("listitem");
+  await share.click();
+  await next.click();
+  await rows.nth(1).getByRole("button", { name: "Copy plain text" }).click();
+  await rows.nth(3).getByRole("button", { name: "Copy with formatting" }).click();
+  await expect(next).toHaveText("Next: photo 5");
+  await download(rows.nth(4).getByRole("button", { name: "Save photo" }));
+  await expect(bar).toContainText("3 of 12 copied, 1 saved");
+  await expect(next).toHaveText("Next: text 6");
+  await download(dialog.getByRole("button", { name: "Download all photos (.zip)" }));
+  await expect(bar).toContainText("3 of 12 copied, 1 saved");
+  await dialog.getByRole("combobox").selectOption("1280");
+  await expect(rows.nth(4).locator(".board-done")).toHaveText("Saved");
+  await limit.fill("2");
+  await expect(next).toHaveText("Next: title");
+  await expect(bar).toContainText("0 of 12 copied");
+  await limit.clear();
+  await expect(next).toHaveText("Next: text 6");
+  await close.click();
+  await title.fill("Island walk!");
+  await share.click();
+  await expect(next).toBeEnabled();
+  await expect(bar).toContainText("0 of 12 copied");
+  await close.click();
+  await title.fill("Island walk");
+  await share.click();
+  await expect(next).toHaveText("Next: text 6");
+  await page.evaluate(() => { navigator.clipboard.write = async () => { throw new DOMException("Denied", "NotAllowedError"); }; });
+  await next.click();
+  await expect(rows.nth(5).getByRole("status")).toContainText("Could not copy.");
+  await expect(next).toHaveText("Next: text 6");
+  await expect(bar).toContainText("3 of 12 copied, 1 saved");
+  await limit.fill("2");
+  await rows.nth(4).getByRole("button", { name: "Save photo" }).click();
+  await expect(next).toHaveText("Next: part 2, text 1");
+});

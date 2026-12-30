@@ -75,7 +75,7 @@ test("expired trash is hidden and removed from storage on reopening", async ({ p
   await page.clock.setSystemTime(new Date(clockTime));
   await page.reload(); await openTrash(page); await expect(page.locator(".trash-row")).toHaveCount(0);
   const count = await page.evaluate(() => new Promise<number>((resolve, reject) => {
-    const req = indexedDB.open("wonboard-writer-v1", 1);
+    const req = indexedDB.open("wonboard-writer-v1");
     req.onsuccess = () => { const db = req.result, read = db.transaction("drafts").objectStore("drafts").count();
       read.onsuccess = () => { resolve(read.result); db.close(); }; read.onerror = () => reject(read.error); };
   }));
